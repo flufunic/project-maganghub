@@ -29,6 +29,9 @@ use App\Http\Controllers\CheckSheetNotificationController;
 use App\Http\Controllers\PreventifDivisiController;
 use App\Http\Controllers\DivisiController;
 use App\Http\Controllers\PreventifChecksheetController;
+use App\Http\Controllers\Mtc\MtcLaporanController;
+use App\Http\Controllers\Mtc\MtcTargetController;
+use App\Http\Controllers\Mtc\MtcAnalisaController;
 
 /*
 |--------------------------------------------------------------------------
@@ -824,6 +827,40 @@ Route::middleware(['auth', 'role:pimpinan'])
         Route::post('/{rrf}/kembalikan', [MtcRrfController::class, 'kembalikan'])
             ->whereNumber('rrf')
             ->name('kembalikan');
+    });
+
+// Laporan, history mesin, target, dan analisa (lihat) - Admin dan Pimpinan
+Route::middleware(['auth', 'role:admin,pimpinan'])
+    ->prefix('mtc/laporan')
+    ->name('mtc.laporan.')
+    ->group(function () {
+
+        Route::get('/', [MtcLaporanController::class, 'index'])
+            ->name('index');
+
+        Route::get('/history-mesin', [MtcLaporanController::class, 'history'])
+            ->name('history');
+
+        Route::get('/target', [MtcTargetController::class, 'index'])
+            ->name('target');
+
+        Route::get('/analisa/{rrf}', [MtcAnalisaController::class, 'show'])
+            ->whereNumber('rrf')
+            ->name('analisa');
+    });
+
+// Target dan analisa (simpan) - Admin saja
+Route::middleware(['auth', 'role:admin'])
+    ->prefix('mtc/laporan')
+    ->name('mtc.laporan.')
+    ->group(function () {
+
+        Route::put('/target', [MtcTargetController::class, 'simpan'])
+            ->name('target.simpan');
+
+        Route::put('/analisa/{rrf}', [MtcAnalisaController::class, 'simpan'])
+            ->whereNumber('rrf')
+            ->name('analisa.simpan');
     });
 
 // Notifikasi RRF untuk Admin dan Pimpinan Maintenance

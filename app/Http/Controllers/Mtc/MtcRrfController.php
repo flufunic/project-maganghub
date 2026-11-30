@@ -362,8 +362,15 @@ class MtcRrfController extends Controller
                 $menit = null;
 
                 if ($mulai) {
-                    $selisih = max(0, $servWib->getTimestamp() - $mulai->getTimestamp());
-                    $menit   = (int) round($selisih / 60);
+                    $mulaiMenit = $mulai->copy()->startOfMinute()->getTimestamp();
+
+                    if ($servWib->getTimestamp() < $mulaiMenit) {
+                        throw ValidationException::withMessages([
+                            'serv_jam' => 'Jam selesai tidak boleh lebih awal dari jam mulai permintaan.',
+                        ]);
+                    }
+
+                    $menit = intdiv($servWib->getTimestamp() - $mulaiMenit, 60);
                 }
 
                 // forceFill: tidak bergantung pada $fillable model Rrf

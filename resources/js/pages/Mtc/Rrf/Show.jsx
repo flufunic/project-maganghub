@@ -28,6 +28,7 @@ import ProduksiLayout from '../../../Components/ProduksiLayout';
 
 const MAKS_FOTO = 5;
 const MAKS_UKURAN = 5 * 1024 * 1024;
+const BATAS_DOWNTIME_MENIT = 8 * 60; // di atas ini form memberi peringatan
 
 const STATUS = {
     draft: { label: 'Draft', color: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -576,11 +577,11 @@ function FormMaintenance({ rrf, repair, parts, photos, shiftOptions, canEdit }) 
                     icon={CalendarDays}
                     tone="cyan"
                     title="Serv. Schedule & Duration"
-                    description="Down time dihitung otomatis dari Serv. schedule dikurangi Mulai Permintaan."
+                    description="Down time = jam selesai perbaikan dikurangi Mulai Permintaan, sudah termasuk waktu tunggu sebelum Maintenance menangani."
                 />
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <Field label="Serv. schedule: Date" required error={errors.serv_tanggal}>
+                   <Field label="Selesai perbaikan (Serv. schedule): Tanggal" required error={errors.serv_tanggal}>
                         <input
                             type="date"
                             value={data.serv_tanggal}
@@ -590,7 +591,12 @@ function FormMaintenance({ rrf, repair, parts, photos, shiftOptions, canEdit }) 
                         />
                     </Field>
 
-                    <Field label="Serv. schedule: Time" required error={errors.serv_jam}>
+                    <Field
+                        label="Selesai perbaikan (Serv. schedule): Jam"
+                        required
+                        error={errors.serv_jam}
+                        hint="Isi jam mesin kembali jalan, bukan jam mengisi form ini."
+                    >
                         <input
                             type="time"
                             value={data.serv_jam}
@@ -620,6 +626,16 @@ function FormMaintenance({ rrf, repair, parts, photos, shiftOptions, canEdit }) 
                 {menit === null && (
                     <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
                         Data QMOS tidak punya Mulai Permintaan, jadi down time tidak bisa dihitung.
+                    </p>
+                )}
+
+                {menit !== null && menit > BATAS_DOWNTIME_MENIT && (
+                    <p className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>
+                            Down time {fmtMenit(menit)}, lebih dari 8 jam. Periksa lagi tanggal dan jam selesai perbaikan, pastikan itu
+                            jam mesin kembali jalan, bukan jam kamu mengisi form.
+                        </span>
                     </p>
                 )}
             </Card>

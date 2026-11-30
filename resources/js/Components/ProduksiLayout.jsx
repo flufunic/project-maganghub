@@ -27,7 +27,17 @@ export function StatusBadge({ status, label }) {
     );
 }
 
-export default function ProduksiLayout({ children }) {
+/**
+ * Props:
+ *  - judul            : teks di header (bawaan "Repair Request Form")
+ *  - tampilNotifikasi : false = tombol lonceng disembunyikan di halaman ini.
+ *                       Polling dan suara notifikasi tetap berjalan.
+ */
+export default function ProduksiLayout({
+    children,
+    judul = 'Repair Request Form',
+    tampilNotifikasi = true,
+}) {
     const page = usePage();
     const { auth, rrfNotifications } = page.props;
     const user = auth?.user;
@@ -328,7 +338,7 @@ export default function ProduksiLayout({ children }) {
 
                             <div className="min-w-0">
                                 <p className="truncate text-base font-semibold tracking-tight text-white sm:text-lg">
-                                    Repair Request Form
+                                    {judul}
                                 </p>
                             </div>
                         </div>
@@ -336,121 +346,123 @@ export default function ProduksiLayout({ children }) {
                         {/* ACTIONS */}
                         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                             {/* NOTIFIKASI */}
-                            <div className="relative">
-                                <button
-                                    type="button"
-                                    onClick={() => setNotifikasiTerbuka((prev) => !prev)}
-                                    aria-label={`Notifikasi, ${jumlahBelumDibaca} belum dibaca`}
-                                    aria-expanded={notifikasiTerbuka}
-                                    title="Notifikasi"
-                                    className={`relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border bg-white/10 text-white transition-all duration-300 hover:bg-white/20 active:scale-95 ${
-                                        adaNotifikasi
-                                            ? 'border-blue-300/50 shadow-[0_0_18px_rgba(59,130,246,0.4)]'
-                                            : 'border-white/15'
-                                    }`}
-                                >
-                                    {adaNotifikasi && (
-                                        <span className="rrf-notification-pulse pointer-events-none absolute inset-1 rounded-xl border border-blue-300/80 bg-blue-400/20" />
-                                    )}
+                            {tampilNotifikasi && (
+                                <div className="relative">
+                                    <button
+                                        type="button"
+                                        onClick={() => setNotifikasiTerbuka((prev) => !prev)}
+                                        aria-label={`Notifikasi, ${jumlahBelumDibaca} belum dibaca`}
+                                        aria-expanded={notifikasiTerbuka}
+                                        title="Notifikasi"
+                                        className={`relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border bg-white/10 text-white transition-all duration-300 hover:bg-white/20 active:scale-95 ${
+                                            adaNotifikasi
+                                                ? 'border-blue-300/50 shadow-[0_0_18px_rgba(59,130,246,0.4)]'
+                                                : 'border-white/15'
+                                        }`}
+                                    >
+                                        {adaNotifikasi && (
+                                            <span className="rrf-notification-pulse pointer-events-none absolute inset-1 rounded-xl border border-blue-300/80 bg-blue-400/20" />
+                                        )}
 
-                                    <span className={`relative z-10 flex items-center justify-center ${adaNotifikasi ? 'rrf-bell-shake' : ''}`}>
-                                        <Bell className={`h-5 w-5 ${adaNotifikasi ? 'text-blue-200' : 'text-white'}`} strokeWidth={1.8} />
-                                    </span>
-
-                                    {adaNotifikasi && (
-                                        <span
-                                            key={jumlahBelumDibaca}
-                                            className="rrf-badge-pop absolute -right-1 -top-1 z-20 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#0b1d57] bg-red-500 px-1 text-[10px] font-extrabold text-white shadow-lg shadow-red-500/40"
-                                        >
-                                            {jumlahBelumDibaca > 99 ? '99+' : jumlahBelumDibaca}
+                                        <span className={`relative z-10 flex items-center justify-center ${adaNotifikasi ? 'rrf-bell-shake' : ''}`}>
+                                            <Bell className={`h-5 w-5 ${adaNotifikasi ? 'text-blue-200' : 'text-white'}`} strokeWidth={1.8} />
                                         </span>
-                                    )}
-                                </button>
 
-                                {notifikasiTerbuka && (
-                                    <>
-                                        <button
-                                            type="button"
-                                            aria-label="Tutup notifikasi"
-                                            className="fixed inset-0 z-40 cursor-default"
-                                            onClick={() => setNotifikasiTerbuka(false)}
-                                        />
+                                        {adaNotifikasi && (
+                                            <span
+                                                key={jumlahBelumDibaca}
+                                                className="rrf-badge-pop absolute -right-1 -top-1 z-20 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#0b1d57] bg-red-500 px-1 text-[10px] font-extrabold text-white shadow-lg shadow-red-500/40"
+                                            >
+                                                {jumlahBelumDibaca > 99 ? '99+' : jumlahBelumDibaca}
+                                            </span>
+                                        )}
+                                    </button>
 
-                                        <div className="rrf-drop absolute right-0 z-50 mt-3 w-[min(380px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25">
-                                            <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-white to-blue-50/60 px-4 py-3.5">
-                                                <div>
-                                                    <p className="text-sm font-bold text-slate-900">Notifikasi</p>
-                                                    <p className="mt-0.5 text-xs text-slate-500">
-                                                        {adaNotifikasi ? `${jumlahBelumDibaca} belum dibaca` : 'Semua sudah dibaca'}
-                                                    </p>
+                                    {notifikasiTerbuka && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                aria-label="Tutup notifikasi"
+                                                className="fixed inset-0 z-40 cursor-default"
+                                                onClick={() => setNotifikasiTerbuka(false)}
+                                            />
+
+                                            <div className="rrf-drop absolute right-0 z-50 mt-3 w-[min(380px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25">
+                                                <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-white to-blue-50/60 px-4 py-3.5">
+                                                    <div>
+                                                        <p className="text-sm font-bold text-slate-900">Notifikasi</p>
+                                                        <p className="mt-0.5 text-xs text-slate-500">
+                                                            {adaNotifikasi ? `${jumlahBelumDibaca} belum dibaca` : 'Semua sudah dibaca'}
+                                                        </p>
+                                                    </div>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setNotifikasiTerbuka(false)}
+                                                        aria-label="Tutup"
+                                                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                                    >
+                                                        <X className="h-4 w-4" />
+                                                    </button>
                                                 </div>
 
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setNotifikasiTerbuka(false)}
-                                                    aria-label="Tutup"
-                                                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                                                >
-                                                    <X className="h-4 w-4" />
-                                                </button>
-                                            </div>
-
-                                            <div className="rrf-scroll max-h-[380px] overflow-y-auto">
-                                                {daftarNotifikasi.length === 0 ? (
-                                                    <div className="px-4 py-12 text-center">
-                                                        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-                                                            <BellOff className="h-6 w-6" strokeWidth={1.7} />
+                                                <div className="rrf-scroll max-h-[380px] overflow-y-auto">
+                                                    {daftarNotifikasi.length === 0 ? (
+                                                        <div className="px-4 py-12 text-center">
+                                                            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                                                                <BellOff className="h-6 w-6" strokeWidth={1.7} />
+                                                            </div>
+                                                            <p className="text-sm font-semibold text-slate-600">Belum ada notifikasi</p>
+                                                            <p className="mt-1 text-xs text-slate-400">Notifikasi RRF akan muncul di sini.</p>
                                                         </div>
-                                                        <p className="text-sm font-semibold text-slate-600">Belum ada notifikasi</p>
-                                                        <p className="mt-1 text-xs text-slate-400">Notifikasi RRF akan muncul di sini.</p>
-                                                    </div>
-                                                ) : (
-                                                    daftarNotifikasi.map((item) => (
-                                                        <button
-                                                            key={item.id}
-                                                            type="button"
-                                                            onClick={() => bacaNotifikasi(item)}
-                                                            className={`relative flex w-full cursor-pointer gap-3 border-b border-slate-100 px-4 py-3.5 text-left transition-colors hover:bg-blue-50 ${
-                                                                !item.dibaca ? 'bg-blue-50/60' : 'bg-white'
-                                                            }`}
-                                                        >
-                                                            {!item.dibaca && <span className="absolute inset-y-0 left-0 w-[3px] bg-blue-500" />}
-
-                                                            <div
-                                                                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                                                                    !item.dibaca ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-500'
+                                                    ) : (
+                                                        daftarNotifikasi.map((item) => (
+                                                            <button
+                                                                key={item.id}
+                                                                type="button"
+                                                                onClick={() => bacaNotifikasi(item)}
+                                                                className={`relative flex w-full cursor-pointer gap-3 border-b border-slate-100 px-4 py-3.5 text-left transition-colors hover:bg-blue-50 ${
+                                                                    !item.dibaca ? 'bg-blue-50/60' : 'bg-white'
                                                                 }`}
                                                             >
-                                                                <FileText className="h-4 w-4" strokeWidth={1.8} />
-                                                            </div>
+                                                                {!item.dibaca && <span className="absolute inset-y-0 left-0 w-[3px] bg-blue-500" />}
 
-                                                            <div className="min-w-0 flex-1">
-                                                                <div className="flex items-start justify-between gap-2">
-                                                                    <p className="text-xs font-bold text-slate-800">{item.judul}</p>
-                                                                    {!item.dibaca && (
-                                                                        <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-blue-600" />
-                                                                    )}
+                                                                <div
+                                                                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                                                                        !item.dibaca ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-500'
+                                                                    }`}
+                                                                >
+                                                                    <FileText className="h-4 w-4" strokeWidth={1.8} />
                                                                 </div>
 
-                                                                <p className="mt-1 text-xs leading-relaxed text-slate-600">{item.pesan}</p>
+                                                                <div className="min-w-0 flex-1">
+                                                                    <div className="flex items-start justify-between gap-2">
+                                                                        <p className="text-xs font-bold text-slate-800">{item.judul}</p>
+                                                                        {!item.dibaca && (
+                                                                            <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+                                                                        )}
+                                                                    </div>
 
-                                                                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                                                    {item.rrf_no && (
-                                                                        <span className="rounded-md bg-blue-100/70 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700">
-                                                                            {item.rrf_no}
-                                                                        </span>
-                                                                    )}
-                                                                    <span className="text-[11px] text-slate-400">{item.waktu}</span>
+                                                                    <p className="mt-1 text-xs leading-relaxed text-slate-600">{item.pesan}</p>
+
+                                                                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                                                        {item.rrf_no && (
+                                                                            <span className="rounded-md bg-blue-100/70 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                                                                                {item.rrf_no}
+                                                                            </span>
+                                                                        )}
+                                                                        <span className="text-[11px] text-slate-400">{item.waktu}</span>
+                                                                    </div>
                                                                 </div>
-                                                            </div>
-                                                        </button>
-                                                    ))
-                                                )}
+                                                            </button>
+                                                        ))
+                                                    )}
+                                                </div>
                                             </div>
-                                        </div>
-                                    </>
-                                )}
-                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
 

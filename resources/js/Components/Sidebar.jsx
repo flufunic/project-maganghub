@@ -18,6 +18,7 @@ import {
     Layers,
     QrCode,
     ListChecks,
+    BarChart3,
 } from 'lucide-react';
 
 /* ------------------------------------------------------------------
@@ -42,6 +43,7 @@ const ICONS = {
     mesin: Factory,
     divisi: Layers,
     barcode: QrCode,
+    laporanMesin: BarChart3,
 };
 
 function Icon({ type, className = 'h-5 w-5' }) {
@@ -165,6 +167,34 @@ const CETAK_BARCODE = {
     match: (p) => p === '/check-sheets-barcodes',
 };
 
+const LAPORAN_MESIN = {
+    key: 'laporan-mesin',
+    href: '/mtc/laporan',
+    icon: 'laporanMesin',
+    title: 'Laporan Problem Mesin',
+    desc: 'Pareto, activity & sparepart',
+    // exact match, supaya induk tidak ikut menyala saat membuka History Mesin
+    match: (p) => p === '/mtc/laporan',
+};
+
+const HISTORY_MESIN = {
+    key: 'history-mesin',
+    href: '/mtc/laporan/history-mesin',
+    icon: 'mesin',
+    title: 'History Mesin',
+    desc: 'Riwayat perbaikan per mesin',
+    match: (p) => mulai(p, '/mtc/laporan/history-mesin'),
+};
+
+const TARGET_REPAIR = {
+    key: 'target-repair',
+    href: '/mtc/laporan/target',
+    icon: 'schedule',
+    title: 'Target Repair',
+    desc: 'Target downtime per zona',
+    match: (p) => mulai(p, '/mtc/laporan/target'),
+};
+
 /* ------------------------------------------------------------------
 | MENU PER ROLE
 | Tambah / ubah role cukup di sini.
@@ -200,6 +230,7 @@ const ROLES = {
                         ...MENU.rrf,
                         desc: 'Verifikasi permintaan perbaikan',
                     },
+                    { ...LAPORAN_MESIN, children: [HISTORY_MESIN, TARGET_REPAIR] },
                 ],
             },
             {
@@ -232,6 +263,7 @@ const ROLES = {
                     MENU.overhaul,
                     MENU.joken,
                     { ...MENU.rrf, desc: 'Kelola data repair QMOS dan buat RRF Maintenance' },
+                    { ...LAPORAN_MESIN, children: [HISTORY_MESIN, TARGET_REPAIR] },
                     MENU.sop,
                     MENU.mesin,
                 ],
@@ -484,12 +516,13 @@ export default function Sidebar({ open, onClose }) {
 
                                         return (
                                             <div key={item.key}>
-                                                <div className="flex items-center gap-1" style={delay()}>
+                                                <div className="flex items-center gap-1">
                                                     <NavRow
                                                         item={item}
                                                         active={parentActive}
                                                         onClose={onClose}
                                                         animate={anim}
+                                                        style={delay()}
                                                     />
 
                                                     <button
