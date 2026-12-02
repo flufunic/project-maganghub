@@ -11,6 +11,8 @@ use Maatwebsite\Excel\Concerns\WithMultipleSheets;
  * Sekarang hanya ada 1 sheet "Check Sheet". Monitoring Running Hours,
  * Konsumsi Solar, Pelumasan, dan Abnormality sudah ada di dalam sheet itu
  * (lihat CheckSheetExport), jadi tidak ada sheet "Monitoring" terpisah lagi.
+ *
+ * $shift = 'all' | 'A' | 'B'  (pilihan shift yang diexport)
  */
 class CheckSheetWorkbookExport implements Export, WithMultipleSheets
 {
@@ -18,7 +20,8 @@ class CheckSheetWorkbookExport implements Export, WithMultipleSheets
         protected int $checkSheetId,
         protected int $bulan,
         protected int $tahun,
-        protected ?int $lineId = null
+        protected ?int $lineId = null,
+        protected string $shift = 'all'
     ) {
     }
 
@@ -29,7 +32,8 @@ class CheckSheetWorkbookExport implements Export, WithMultipleSheets
                 $this->checkSheetId,
                 $this->bulan,
                 $this->tahun,
-                $this->lineId
+                $this->lineId,
+                $this->shift
             ),
         ];
     }

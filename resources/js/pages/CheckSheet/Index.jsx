@@ -1,6 +1,6 @@
 import Sidebar from '@/Components/Sidebar';
 import NotifPengiriman from '@/Components/NotifPengiriman';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 
 /* ================================================================
@@ -102,6 +102,20 @@ const hitungMingguIni = () => {
     };
 };
 
+// '-' = item tanpa shift (sama dengan shiftKey di backend)
+const normShift = (s) => String(s ?? '').trim() || '-';
+
+const labelShift = (s) => (s === '-' ? 'Tanpa shift' : /^shift/i.test(s) ? s : `Shift ${s}`);
+
+// daftar shift unik dari item-item sebuah check sheet, contoh: ['A', 'B']
+const daftarShift = (items = []) => {
+    const hasil = [...new Set(items.map((i) => normShift(i.shift)))].sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true })
+    );
+
+    return hasil.length ? hasil : ['-'];
+};
+
 /* ================================================================
 | STYLE CLASS
 ================================================================ */
@@ -132,10 +146,36 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
     const [toast, setToast] = useState(null);
     const [showKirim, setShowKirim] = useState(false);
     const [sending, setSending] = useState(false);
+    const [pilihKirim, setPilihKirim] = useState([]); // daftar key "checkSheetId|shift"
 
     const mingguIni = hitungMingguIni();
 
     const notify = (type, message) => setToast({ id: Date.now(), type, message });
+
+    // Satu opsi = satu pasangan (check sheet, shift)
+    const opsiKirim = useMemo(
+        () =>
+            daftar.flatMap((cs) =>
+                daftarShift(cs.items).map((shift) => ({
+                    key: `${cs.id}|${shift}`,
+                    check_sheet_id: cs.id,
+                    shift,
+                    nama: namaPendek(cs.nama_checksheet),
+                    label: labelShift(shift),
+                }))
+            ),
+        [daftar]
+    );
+
+    const semuaDipilih = opsiKirim.length > 0 && pilihKirim.length === opsiKirim.length;
+
+    const toggleKirim = (key) =>
+        setPilihKirim((lama) => (lama.includes(key) ? lama.filter((k) => k !== key) : [...lama, key]));
+
+    const bukaKirim = () => {
+        setPilihKirim(opsiKirim.map((o) => o.key)); // default: semua shift tercentang
+        setShowKirim(true);
+    };
 
     /* ---------------- TOAST ---------------- */
     useEffect(() => {
@@ -175,16 +215,18 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
     const handleKirim = () => {
         if (sending) return;
 
-        const divisiId = line?.divisi_id ?? line?.divisi?.id;
+        const targets = opsiKirim
+            .filter((o) => pilihKirim.includes(o.key))
+            .map((o) => ({ check_sheet_id: o.check_sheet_id, shift: o.shift }));
 
-        if (!divisiId) {
-            notify('error', 'Divisi tidak ditemukan. Silakan scan ulang barcode mesin.');
+        if (targets.length === 0) {
+            notify('error', 'Pilih minimal satu shift.');
             return;
         }
 
         router.post(
             '/check-sheet-pengiriman',
-            { minggu_mulai: mingguIni.mulai, divisi_id: divisiId },
+            { minggu_mulai: mingguIni.mulai, targets },
             {
                 preserveScroll: true,
                 onStart: () => setSending(true),
@@ -192,7 +234,7 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
                     notify(
                         'error',
                         responseErrors?.pengiriman ||
-                            responseErrors?.divisi_id ||
+                            responseErrors?.targets ||
                             responseErrors?.minggu_mulai ||
                             'Pengiriman gagal. Silakan coba kembali.'
                     );
@@ -328,7 +370,7 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
                                                 Riwayat Kirim
                                             </Link>
 
-                                            <button type="button" onClick={() => setShowKirim(true)} className={successButton}>
+                                            <button type="button" onClick={bukaKirim} className={successButton}>
                                                 <Icon name="send" className="h-4 w-4" />
                                                 Kirim ke Pimpinan
                                             </button>
@@ -454,10 +496,12 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
                             </h2>
 
                             <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-slate-500">
-                                Rekap Check Sheet dan abnormality untuk minggu ini akan dikirim kepada pimpinan untuk diperiksa.
+                                Pilih shift yang akan dikirim. Rekap check sheet dan abnormality minggu ini akan
+                                diperiksa pimpinan.
                             </p>
                         </div>
 
+                        {/* PERIODE */}
                         <div className="mx-6 mt-4 flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
                             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-600 shadow-sm ring-1 ring-slate-200">
                                 <Icon name="history" className="h-5 w-5" />
@@ -469,9 +513,66 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
                             </div>
                         </div>
 
+                        {/* PILIH SHIFT */}
+                        <div className="mx-6 mt-4">
+                            <div className="mb-2 flex items-center justify-between">
+                                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                                    Pilih shift
+                                </p>
+
+                                <button
+                                    type="button"
+                                    disabled={sending}
+                                    onClick={() =>
+                                        setPilihKirim(semuaDipilih ? [] : opsiKirim.map((o) => o.key))
+                                    }
+                                    className="text-xs font-bold text-emerald-700 hover:underline disabled:opacity-50"
+                                >
+                                    {semuaDipilih ? 'Batal pilih semua' : 'Pilih semua'}
+                                </button>
+                            </div>
+
+                            <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                                {opsiKirim.map((o) => {
+                                    const aktif = pilihKirim.includes(o.key);
+
+                                    return (
+                                        <button
+                                            key={o.key}
+                                            type="button"
+                                            disabled={sending}
+                                            aria-pressed={aktif}
+                                            onClick={() => toggleKirim(o.key)}
+                                            className={`flex w-full items-center gap-3 rounded-xl border px-4 py-2.5 text-left text-sm transition ${
+                                                aktif
+                                                    ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
+                                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                            }`}
+                                        >
+                                            <span
+                                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-white ${
+                                                    aktif
+                                                        ? 'border-emerald-600 bg-emerald-600'
+                                                        : 'border-slate-300 bg-white'
+                                                }`}
+                                            >
+                                                {aktif && <Icon name="check" className="h-3.5 w-3.5" strokeWidth={3} />}
+                                            </span>
+
+                                            <span className="min-w-0 flex-1 truncate font-semibold">
+                                                {daftar.length > 1 ? `${o.nama} · ` : ''}
+                                                {o.label}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
                         <div className="mx-6 mt-3 flex items-start gap-2 text-[11px] leading-relaxed text-slate-500">
                             <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-                            Pastikan data check sheet sudah sesuai sebelum dikirim.
+                            Tiap shift dikirim sebagai satu pengiriman terpisah. Shift yang sudah terkirim akan
+                            dilewati.
                         </div>
 
                         <div className="mt-6 grid grid-cols-2 gap-3 px-6 pb-6">
@@ -479,7 +580,12 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
                                 Batal
                             </button>
 
-                            <button type="button" disabled={sending} onClick={handleKirim} className={`${successButton} h-11`}>
+                            <button
+                                type="button"
+                                disabled={sending || pilihKirim.length === 0}
+                                onClick={handleKirim}
+                                className={`${successButton} h-11`}
+                            >
                                 {sending ? (
                                     <>
                                         <Spinner />
@@ -488,7 +594,7 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
                                 ) : (
                                     <>
                                         <Icon name="send" className="h-4 w-4" />
-                                        Ya, Kirim
+                                        {semuaDipilih ? 'Ya, Kirim Semua' : `Ya, Kirim ${pilihKirim.length}`}
                                     </>
                                 )}
                             </button>

@@ -139,6 +139,13 @@ const btnAmber = `${btnBase} bg-amber-500 text-white shadow-md shadow-amber-500/
 const btnSoftBlue = `${btnBase} border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 focus-visible:ring-blue-500/20`;
 const btnSoftGreen = `${btnBase} border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 focus-visible:ring-emerald-500/20`;
 
+// Frekuensi pemeriksaan per Inspection Point
+const FREKUENSI = {
+    daily:   { label: 'Harian',   cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
+    weekly:  { label: 'Mingguan', cls: 'bg-sky-50 text-sky-700 ring-sky-200' },
+    monthly: { label: 'Bulanan',  cls: 'bg-violet-50 text-violet-700 ring-violet-200' },
+};
+
 // =========================================================
 // OVERLAY HELPER (Esc menutup overlay paling atas + kunci scroll)
 // =========================================================
@@ -336,12 +343,14 @@ const FormActions = ({
 
 // Field form Inspection Point (dipakai add & edit)
 // `nomor` = nomor otomatis (hanya tampilan, tidak dikirim ke server)
+// `tampilFrekuensi` = false untuk check sheet KWH (selalu harian)
 const ItemFields = ({
     data,
     setData,
     errors,
     withPlaceholder = false,
     nomor = '',
+    tampilFrekuensi = true,
 }) => (
     <>
         <div className="grid gap-5 sm:grid-cols-2">
@@ -386,6 +395,24 @@ const ItemFields = ({
                 placeholder={withPlaceholder ? 'Masukkan titik pemeriksaan' : undefined}
             />
         </Field>
+
+        {tampilFrekuensi && (
+            <Field label="Frekuensi Pemeriksaan" required error={errors.frekuensi}>
+                <SelectBox
+                    value={data.frekuensi}
+                    onChange={(e) => setData('frekuensi', e.target.value)}
+                >
+                    <option value="daily">Harian (Daily)</option>
+                    <option value="weekly">Mingguan (Weekly)</option>
+                    <option value="monthly">Bulanan (Monthly)</option>
+                </SelectBox>
+
+                <p className="mt-1.5 text-xs text-slate-400">
+                    Mingguan = dicek 1x seminggu. Bulanan = dicek 1x sebulan.
+                    Centang di tanggal saat pengecekan dilakukan.
+                </p>
+            </Field>
+        )}
 
         <div className="grid gap-5 sm:grid-cols-2">
             <Field label="Condition" error={errors.condition}>
@@ -643,7 +670,6 @@ const AbnormalityFields = ({
     );
 };
 
-// state: null | 'open' (silang merah) | 'progress' (jam, menunggu) | 'closed' (centang normal)
 // =========================================================
 // CHECKBOX KECIL (kolom Plan / Act / centang)
 // dot kuning = ada catatan, dot merah = ada abnormality
@@ -988,8 +1014,112 @@ const ConfirmDialog = ({ dialog, onCancel }) => {
 };
 
 // =========================================================
+// PENGINGAT SAAT MASUK HALAMAN (cek bulan, tahun, shift)
+// =========================================================
+
+const ReminderDialogInner = ({ onClose, bulan, tahun, line }) => {
+    const overlayRef = useRef(null);
+    const okRef = useRef(null);
+
+    useOverlay(overlayRef, onClose);
+
+    useEffect(() => {
+        okRef.current?.focus();
+    }, []);
+
+    return (
+        <div
+            ref={overlayRef}
+            data-overlay
+            className="idx-overlay fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/55 backdrop-blur-md sm:items-center sm:p-4"
+            onMouseDown={(e) => {
+                if (e.target === e.currentTarget) {
+                    onClose();
+                }
+            }}
+        >
+            <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="reminder-title"
+                aria-describedby="reminder-desc"
+                className="idx-sheet w-full max-w-sm overflow-hidden rounded-t-3xl bg-white shadow-2xl shadow-slate-950/30 sm:rounded-3xl"
+            >
+                <div className="px-6 pb-2 pt-7 text-center">
+                    <div className="idx-icon-pop mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-50 ring-8 ring-amber-50/60">
+                        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-500 text-white shadow-lg shadow-amber-500/30">
+                            <Icon type="alert" className="h-5 w-5" />
+                        </span>
+                    </div>
+
+                    <h2
+                        id="reminder-title"
+                        className="mt-5 text-lg font-extrabold tracking-tight text-slate-900"
+                    >
+                        Jangan lupa cek dulu
+                    </h2>
+
+                    <p
+                        id="reminder-desc"
+                        className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-slate-500"
+                    >
+                        Pastikan bulan, tahun, dan shift sudah sesuai sebelum
+                        mengisi check sheet.
+                    </p>
+                </div>
+
+                <div className="mx-6 mt-4 grid grid-cols-3 gap-2">
+                    {[
+                        { label: 'Bulan', value: bulan },
+                        { label: 'Tahun', value: tahun },
+                        { label: 'Shift', value: 'A / B' },
+                    ].map((x) => (
+                        <div
+                            key={x.label}
+                            className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2.5 text-center"
+                        >
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                                {x.label}
+                            </p>
+                            <p className="mt-0.5 truncate text-sm font-bold text-slate-800">
+                                {x.value}
+                            </p>
+                        </div>
+                    ))}
+                </div>
+
+                {line && (
+                    <p className="mx-6 mt-3 text-center text-[11px] text-slate-400">
+                        Line <span className="font-semibold text-slate-600">{line.nama_line}</span>
+                    </p>
+                )}
+
+                <div className="px-6 pb-6 pt-5">
+                    <button
+                        ref={okRef}
+                        type="button"
+                        onClick={onClose}
+                        className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white shadow-lg shadow-blue-600/25 outline-none transition hover:bg-blue-700 active:scale-[0.97] focus-visible:ring-4 focus-visible:ring-blue-500/30"
+                    >
+                        Mengerti
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const ReminderDialog = ({ open, ...props }) => {
+    if (!open) {
+        return null;
+    }
+
+    return <ReminderDialogInner {...props} />;
+};
+
+// =========================================================
 // TAB ABNORMALITY DI DALAM MODAL CATATAN
-// (abnormality milik 1 item pada 1 tanggal)
+// (abnormality milik 1 item pada 1 tanggal / 1 blok periode)
 // =========================================================
 
 const formatCatatanWaktu = (v) => {
@@ -1223,6 +1353,7 @@ const AbnormalitasTab = ({
 // =========================================================
 // MODAL CATATAN CHECKLIST (tab Catatan + tab Abnormality)
 // target.hanyaAbnormality = true (mode KWH) -> tab Catatan disembunyikan
+// target.akhir = tanggal akhir blok (item mingguan / bulanan)
 // =========================================================
 
 const CatatanModalInner = ({
@@ -1305,7 +1436,11 @@ const CatatanModalInner = ({
                         </h2>
 
                         <p className="mt-0.5 text-xs text-slate-500">
-                            {hari} {namaBulan[bulan - 1]} {tahun}
+                            {hari}
+                            {target.akhir && target.akhir !== target.tanggal
+                                ? `–${Number(String(target.akhir).substring(8, 10))}`
+                                : ''}{' '}
+                            {namaBulan[bulan - 1]} {tahun}
                         </p>
                     </div>
 
@@ -1667,7 +1802,8 @@ const ImportModal = ({ checkSheet, onClose, onDone }) => {
                         <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium leading-relaxed text-amber-700">
                             <Icon type="alert" className="mt-0.5 h-4 w-4 shrink-0" />
                             Import bersifat menambah data. Jika file yang sama
-                            diimport dua kali, item akan terduplikasi.
+                            diimport dua kali, item akan terduplikasi. Item hasil import
+                            otomatis berfrekuensi Harian.
                         </div>
                     </div>
                 )}
@@ -1953,6 +2089,73 @@ const LubrikasiSection = ({ checkSheet, line, confirm, notify }) => {
     );
 };
 
+
+// =========================================================
+// MENU EXPORT EXCEL (pilih Semua Shift / Shift A / Shift B)
+// =========================================================
+
+const ExportMenu = ({ checkSheetId, bulan, tahun, lineId }) => {
+    const [open, setOpen] = useState(false);
+    const ref = useRef(null);
+
+    useEffect(() => {
+        if (!open) return;
+
+        const tutup = (e) => {
+            if (ref.current && !ref.current.contains(e.target)) {
+                setOpen(false);
+            }
+        };
+
+        document.addEventListener('mousedown', tutup);
+
+        return () => document.removeEventListener('mousedown', tutup);
+    }, [open]);
+
+    const opsi = [
+        { key: 'all', label: 'Semua Shift (jadi satu)' },
+        { key: 'A', label: 'Shift A saja' },
+        { key: 'B', label: 'Shift B saja' },
+    ];
+
+    const url = (shift) =>
+        `/check-sheets/${checkSheetId}/export-excel?bulan=${bulan}&tahun=${tahun}&line_id=${lineId ?? ''}&shift=${shift}`;
+
+    return (
+        <div ref={ref} className="relative">
+            <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                className={btnSoftGreen}
+            >
+                <Icon type="excel" className="h-3.5 w-3.5" />
+                Export Excel
+                <Icon type="chevron" className="h-3.5 w-3.5" />
+            </button>
+
+            {open && (
+                <div
+                    role="menu"
+                    className="idx-fade absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10"
+                >
+                    {opsi.map((o) => (
+                        <a
+                            key={o.key}
+                            href={url(o.key)}
+                            role="menuitem"
+                            onClick={() => setOpen(false)}
+                            className="block cursor-pointer border-b border-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-700 transition last:border-b-0 hover:bg-emerald-50 hover:text-emerald-700"
+                        >
+                            {o.label}
+                        </a>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+};
 // =========================================================
 // MAIN
 // =========================================================
@@ -1963,6 +2166,7 @@ const LubrikasiSection = ({ checkSheet, line, confirm, notify }) => {
 // preventifOptions = [{ no, divisi, no_item, item_preventif }]
 // (dikirim dari CheckSheetController::show, untuk pilihan Item Preventif Terkait)
 //
+// checkSheet.items[].frekuensi = 'daily' | 'weekly' | 'monthly'
 // checkSheet.abnormalities[].preventif_mesin_ids = [no, no, ...]
 // checkSheet.abnormalities[].check_sheet_item_id = id item (kotak tempat abnormality dicatat)
 export default function Show({
@@ -2025,15 +2229,19 @@ export default function Show({
         useState(false);
 
     const [shiftFilter, setShiftFilter] = useState('all');
+    const [frekFilter, setFrekFilter] = useState('all');
 
     // Dialog konfirmasi: { title, message, confirmLabel, tone, icon, onConfirm }
     const [confirmDialog, setConfirmDialog] = useState(null);
+
+    // Pengingat cek bulan / tahun / shift, muncul tiap masuk halaman
+    const [showReminder, setShowReminder] = useState(true);
 
     // Toast: { id, type: 'success' | 'error', message }
     const [toast, setToast] = useState(null);
 
     // Catatan checklist (mode Plan/Act & biasa) + abnormality per kotak
-    const [catatanTarget, setCatatanTarget] = useState(null); // { item, tanggal, kolom, tab, label }
+    const [catatanTarget, setCatatanTarget] = useState(null); // { item, tanggal, akhir, kolom, tab, label }
     const [catatanText, setCatatanText] = useState('');
     const [savingCatatan, setSavingCatatan] = useState(false);
 
@@ -2068,6 +2276,7 @@ export default function Show({
         condition: '',
         method: '',
         shift: '',
+        frekuensi: 'daily',
     });
 
     // =====================================================
@@ -2086,6 +2295,7 @@ export default function Show({
         condition: '',
         method: '',
         shift: '',
+        frekuensi: 'daily',
     });
 
     // =====================================================
@@ -2230,6 +2440,21 @@ export default function Show({
         ).padStart(2, '0')}`;
     };
 
+    // 'minggu' | 'sabtu' | null  (input: 'YYYY-MM-DD')
+    const jenisLibur = (tanggalLengkap) => {
+        const [y, m, d] = String(tanggalLengkap).split('-').map(Number);
+        const hari = new Date(y, m - 1, d).getDay(); // 0 = Minggu, 6 = Sabtu
+
+        if (hari === 0) return 'minggu';
+        if (hari === 6) return 'sabtu';
+
+        return null;
+    };
+
+    // warna latar kolom libur (Minggu sedikit lebih pekat dari Sabtu)
+    const bgLiburClass = (jenis) =>
+        jenis === 'minggu' ? 'bg-red-100/70' : jenis === 'sabtu' ? 'bg-red-50' : '';
+
     const getChecklist = (item, tanggalLengkap) => {
         return item.checklists?.find((checklist) => {
             const tanggalChecklist = String(checklist.tanggal).substring(0, 10);
@@ -2238,17 +2463,19 @@ export default function Show({
         });
     };
 
-    // Abnormality milik 1 item pada 1 tanggal (kotak tertentu)
-    const abnormalDi = (itemId, tanggalLengkap) =>
-        (checkSheet.abnormalities ?? []).filter(
-            (a) =>
-                Number(a.check_sheet_item_id) === Number(itemId) &&
-                String(a.tanggal).substring(0, 10) === tanggalLengkap
-        );
+    // Abnormality milik 1 item dalam rentang [mulai, akhir] (harian: mulai = akhir)
+    const abnormalDi = (itemId, mulai, akhir = mulai) =>
+        (checkSheet.abnormalities ?? []).filter((a) => {
+            const tgl = String(a.tanggal).substring(0, 10);
 
-    // Status abnormality di satu kotak: 'open' | 'progress' | 'closed' | null
-    // (open > progress > closed kalau ada lebih dari satu)
-        // Normalisasi status abnormality: 'open' | 'progress' | 'closed'
+            return (
+                Number(a.check_sheet_item_id) === Number(itemId) &&
+                tgl >= mulai &&
+                tgl <= akhir
+            );
+        });
+
+    // Normalisasi status abnormality: 'open' | 'progress' | 'closed'
     const normStatus = (v) => {
         const x = String(v ?? '').trim().toLowerCase();
 
@@ -2263,13 +2490,13 @@ export default function Show({
         return 'open';
     };
 
-    // Abnormality yang BELUM Closed di satu kotak (yang Closed sudah ada di riwayat)
-    const abnormalAktifDi = (itemId, tanggalLengkap) =>
-        abnormalDi(itemId, tanggalLengkap).filter((a) => normStatus(a.status) !== 'closed');
+    // Abnormality yang BELUM Closed (yang Closed sudah ada di riwayat)
+    const abnormalAktifDi = (itemId, mulai, akhir = mulai) =>
+        abnormalDi(itemId, mulai, akhir).filter((a) => normStatus(a.status) !== 'closed');
 
     // Status abnormality di satu kotak: 'open' | 'progress' | 'closed' | null
-    const statusAbnormal = (itemId, tanggalLengkap) => {
-        const list = abnormalDi(itemId, tanggalLengkap);
+    const statusAbnormal = (itemId, mulai, akhir = mulai) => {
+        const list = abnormalDi(itemId, mulai, akhir);
 
         if (list.length === 0) {
             return null;
@@ -2283,24 +2510,97 @@ export default function Show({
         return 'closed';
     };
 
+    // Blok kolom untuk tiap frekuensi:
+    // daily = 1 blok per hari, weekly = blok 7 hari (1-7, 8-14, ...), monthly = 1 blok sebulan
+    const blokMap = (() => {
+        const semua = tanggal.map((t) => getTanggalLengkap(t, bulan, tahun));
+
+        const daily = semua.map((d) => ({ mulai: d, akhir: d, hari: 1, label: '' }));
+
+        const weekly = [];
+        for (let i = 0; i < semua.length; i += 7) {
+            const potong = semua.slice(i, i + 7);
+
+            weekly.push({
+                mulai: potong[0],
+                akhir: potong[potong.length - 1],
+                hari: potong.length,
+                label: `Minggu ${weekly.length + 1}`,
+            });
+        }
+
+        const monthly = [
+            {
+                mulai: semua[0],
+                akhir: semua[semua.length - 1],
+                hari: semua.length,
+                label: 'Bulanan',
+            },
+        ];
+
+        return { daily, weekly, monthly };
+    })();
+
+    // KWH selalu harian
+    const frekuensiItem = (item) => (pakaiActual ? 'daily' : item.frekuensi ?? 'daily');
+
+    // Daftar tanggal 'YYYY-MM-DD' dari awal sampai akhir sebuah blok
+    const hariDalamBlok = (blok) => {
+        const [y, m, d0] = blok.mulai.split('-').map(Number);
+        const d1 = Number(blok.akhir.slice(8, 10));
+        const hasil = [];
+
+        for (let d = d0; d <= d1; d++) {
+            hasil.push(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+        }
+
+        return hasil;
+    };
+
+    // Tanggal asli berlaku untuk item mingguan/bulanan di check sheet biasa
+    const tanggalAsliBerlaku = (item) =>
+        !pakaiActual && !pakaiPlanAct && frekuensiItem(item) !== 'daily';
+
+    // Baris checklist milik 1 blok (prioritas yang sudah dicentang)
+    const cariChecklistBlok = (item, blok) => {
+        if (!tanggalAsliBerlaku(item)) {
+            return getChecklist(item, blok.mulai);
+        }
+
+        const dalam = (item.checklists ?? []).filter((c) => {
+            const t = String(c.tanggal).substring(0, 10);
+
+            return t >= blok.mulai && t <= blok.akhir;
+        });
+
+        return dalam.find((c) => c.status) ?? dalam[0];
+    };
+
     // =====================================================
     // CATATAN CHECKLIST + ABNORMALITY PER KOTAK
+    // `blok` = { mulai, akhir, hari, label } dari blokMap
     // =====================================================
 
-    const bukaCatatan = (item, tanggalLengkap, kolom = 'status', tab = null) => {
-        const cl = getChecklist(item, tanggalLengkap);
+    const bukaCatatan = (item, blok, kolom = 'status', tab = null) => {
+        const cl = cariChecklistBlok(item, blok);
 
         // Plan punya catatan sendiri (catatan_plan), Act / centang biasa pakai catatan
         const field = kolom === 'plan' ? 'catatan_plan' : 'catatan';
 
         // ada abnormality & belum ada catatan -> langsung buka tab Abnormality
-        const adaAbn = kolom === 'status' && abnormalAktifDi(item.id, tanggalLengkap).length > 0;
+        const adaAbn =
+            kolom === 'status' &&
+            abnormalAktifDi(item.id, blok.mulai, blok.akhir).length > 0;
+
         const tabAwal =
             tab ?? (adaAbn && !String(cl?.[field] ?? '').trim() ? 'abnormality' : 'catatan');
 
         setCatatanTarget({
             item,
-            tanggal: tanggalLengkap,
+            tanggal: blok.mulai,
+            akhir: blok.akhir,
+            // tanggal baris yang menyimpan catatan (tanggal centang kalau sudah dicentang)
+            tanggalSimpan: cl ? String(cl.tanggal).substring(0, 10) : blok.mulai,
             kolom,
             tab: tabAwal,
             label: item.inspection_point,
@@ -2313,12 +2613,12 @@ export default function Show({
         });
         setCatatanText(cl?.[field] ?? '');
     };
-
     // KWH: buka modal yang hanya berisi form abnormality
     const bukaAbnormalityKwh = (item, tanggalLengkap) => {
         setCatatanTarget({
             item,
             tanggal: tanggalLengkap,
+            akhir: tanggalLengkap,
             kolom: 'status',
             tab: 'abnormality',
             hanyaAbnormality: true,
@@ -2339,8 +2639,8 @@ export default function Show({
             return;
         }
 
-        const { item, tanggal: tgl, kolom } = catatanTarget;
-        const cl = getChecklist(item, tgl);
+        const { item, tanggal: tgl, akhir, tanggalSimpan, kolom } = catatanTarget;
+        const cl = cariChecklistBlok(item, { mulai: tgl, akhir: akhir ?? tgl });
         const teks = catatanText.trim();
 
         router.post(
@@ -2348,7 +2648,7 @@ export default function Show({
             {
                 check_sheet_item_id: item.id,
                 line_id: line?.id ?? null,
-                tanggal: tgl,
+                tanggal: tanggalSimpan ?? tgl,
                 kolom,
                 status: Boolean(cl?.[kolom]), // centang tidak berubah
                 catatan: teks === '' ? null : teks,
@@ -2370,14 +2670,33 @@ export default function Show({
     // =====================================================
     // CHECKLIST (langsung, tanpa konfirmasi)
     // kolom: 'status' = Act / centang biasa, 'plan' = Plan
+    // tanggalLengkap = tanggal jangkar blok (harian: tanggalnya sendiri)
     // =====================================================
 
     const toggleChecklist = (item, tanggalLengkap, kolom = 'status') => {
-        const checklist = item.checklists?.find(
-            (c) => String(c.tanggal).substring(0, 10) === tanggalLengkap
-        );
+        let statusBaru;
 
-        const statusBaru = checklist ? !checklist[kolom] : true;
+        if (tanggalAsliBerlaku(item)) {
+            // mingguan / bulanan: kotak = tanggal asli.
+            // klik kotak yang sudah tercentang = batal, klik tanggal lain = pindah.
+            const blok = blokMap[frekuensiItem(item)].find(
+                (b) => tanggalLengkap >= b.mulai && tanggalLengkap <= b.akhir
+            );
+
+            const baris = blok ? cariChecklistBlok(item, blok) : null;
+
+            const aktifDiSini =
+                Boolean(baris?.status) &&
+                String(baris.tanggal).substring(0, 10) === tanggalLengkap;
+
+            statusBaru = !aktifDiSini;
+        } else {
+            const checklist = item.checklists?.find(
+                (c) => String(c.tanggal).substring(0, 10) === tanggalLengkap
+            );
+
+            statusBaru = checklist ? !checklist[kolom] : true;
+        }
 
         router.post(
             `/check-sheets/${checkSheet.id}/checklist`,
@@ -2629,44 +2948,45 @@ export default function Show({
     };
 
     // =====================================================
-    // FILTER (urutan sudah benar dari sortedAllItems)
+    // FILTER (shift + frekuensi; urutan sudah benar dari sortedAllItems)
     // =====================================================
 
     const filteredItems = sortedAllItems.filter((item) => {
-        if (shiftFilter === 'all') return true;
+        if (shiftFilter !== 'all' && item.shift !== shiftFilter) return false;
+        if (frekFilter !== 'all' && frekuensiItem(item) !== frekFilter) return false;
 
-        return item.shift === shiftFilter;
+        return true;
     });
 
+    // Kelompok tampilan: Daily / Weekly / Monthly (hanya tampilan, data tidak berubah)
+    const GRUP_FREKUENSI = [
+        { key: 'daily',   label: 'Daily check',   desc: 'Dicek setiap hari',     cls: 'bg-slate-100 text-slate-700' },
+        { key: 'weekly',  label: 'Weekly check',  desc: 'Dicek 1x seminggu',     cls: 'bg-sky-50 text-sky-700' },
+        { key: 'monthly', label: 'Monthly check', desc: 'Dicek 1x sebulan',      cls: 'bg-violet-50 text-violet-700' },
+    ];
+
+    // KWH selalu harian -> tanpa baris judul
+    const kelompok = pakaiActual
+        ? [{ key: 'daily', label: null, items: filteredItems }]
+        : GRUP_FREKUENSI.map((g) => ({
+            ...g,
+            items: filteredItems.filter((i) => frekuensiItem(i) === g.key),
+        })).filter((g) => g.items.length > 0);
+
     // =====================================================
-    // CENTANG SEMUA (khusus pimpinan, skip Sabtu/Minggu & tanggal mendatang)
-    // Hanya untuk item yang sedang tampil (ikut filter Shift).
+    // CENTANG SEMUA (khusus pimpinan)
+    // Hanya untuk item yang sedang tampil (ikut filter Shift & Frekuensi).
     // =====================================================
 
     const bisaCentangSemua =
         isPimpinan && !pakaiActual && filteredItems.length > 0;
-
-    const jumlahHariKerja = (() => {
-        const hariIni = new Date();
-        hariIni.setHours(0, 0, 0, 0);
-
-        return tanggal.filter((t) => {
-            const [y, m, d] = getTanggalLengkap(t, bulan, tahun)
-                .split('-')
-                .map(Number);
-            const tgl = new Date(y, m - 1, d);
-            const hari = tgl.getDay(); // 0 = Minggu, 6 = Sabtu
-
-            return hari !== 0 && hari !== 6 && tgl <= hariIni;
-        }).length;
-    })();
 
     const centangSemua = (kolom = 'status') => {
         const labelKolom = kolom === 'plan' ? 'Plan' : duaBaris ? 'Act' : 'centang';
 
         setConfirmDialog({
             title: `Centang semua ${labelKolom}?`,
-            message: `${filteredItems.length} item × ${jumlahHariKerja} hari kerja akan dicentang untuk ${namaBulan[bulan - 1]} ${tahun}. Sabtu, Minggu, dan tanggal yang belum datang dilewati.`,
+            message: `${filteredItems.length} item akan dicentang untuk ${namaBulan[bulan - 1]} ${tahun}. Item harian: hari kerja saja (Sabtu, Minggu, tanggal yang belum datang dilewati). Item mingguan/bulanan: sesuai periodenya.`,
             confirmLabel: 'Ya, Centang Semua',
             tone: 'blue',
             icon: 'check',
@@ -2704,6 +3024,7 @@ export default function Show({
             condition: item.condition ?? '',
             method: item.method ?? '',
             shift: item.shift,
+            frekuensi: item.frekuensi ?? 'daily',
         });
     };
 
@@ -2939,19 +3260,21 @@ export default function Show({
                 ================================================== */}
                 <main className="relative z-10 mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
                     {/* INFO + PERIODE */}
-                    <section className={`idx-rise mb-5 ${cardClass}`}>
-                        <div className="flex flex-col gap-5 p-4 sm:p-5 xl:flex-row xl:items-end xl:justify-between">
+                    {/* INFO + PERIODE */}
+                    <section className={`idx-rise relative z-20 mb-4 ${cardClass}`}>
+                        <div className="flex flex-col gap-3 px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
                             {/* INFO */}
                             <div className="min-w-0">
-                                <p className="text-xs font-semibold text-slate-400">
-                                    Periode {namaBulan[bulan - 1]} {tahun}
-                                </p>
+                                <div className="flex flex-wrap items-baseline gap-x-2">
+                                    <h2 className="text-base font-extrabold tracking-tight text-slate-900">
+                                        {checkSheet.nama_checksheet}
+                                    </h2>
+                                    <span className="text-[11px] font-semibold text-slate-400">
+                                        {namaBulan[bulan - 1]} {tahun}
+                                    </span>
+                                </div>
 
-                                <h2 className="mt-1 text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
-                                    {checkSheet.nama_checksheet}
-                                </h2>
-
-                                <div className="mt-3 flex flex-wrap gap-2">
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
                                     <InfoChip
                                         icon="building"
                                         label="Divisi"
@@ -2959,11 +3282,7 @@ export default function Show({
                                     />
 
                                     {line && (
-                                        <InfoChip
-                                            icon="layers"
-                                            label="Line"
-                                            value={line.nama_line}
-                                        />
+                                        <InfoChip icon="layers" label="Line" value={line.nama_line} />
                                     )}
 
                                     <InfoChip
@@ -2976,18 +3295,13 @@ export default function Show({
                             </div>
 
                             {/* FILTER PERIODE */}
-                            <div className="flex flex-wrap items-end gap-3">
-                                <label className="flex min-w-[130px] flex-col gap-1.5">
-                                    <span className="text-[11px] font-semibold text-slate-500">
-                                        Bulan
-                                    </span>
-
+                            <div className="flex flex-wrap items-end gap-2">
+                                <label className="flex w-[118px] flex-col gap-1">
+                                    <span className="text-[10px] font-semibold text-slate-500">Bulan</span>
                                     <SelectBox
                                         variant="sm"
                                         value={bulan}
-                                        onChange={(e) =>
-                                            ubahPeriode(e.target.value, tahun)
-                                        }
+                                        onChange={(e) => ubahPeriode(e.target.value, tahun)}
                                     >
                                         {namaBulan.map((nama, index) => (
                                             <option key={nama} value={index + 1}>
@@ -2997,22 +3311,16 @@ export default function Show({
                                     </SelectBox>
                                 </label>
 
-                                <label className="flex min-w-[100px] flex-col gap-1.5">
-                                    <span className="text-[11px] font-semibold text-slate-500">
-                                        Tahun
-                                    </span>
-
+                                <label className="flex w-[86px] flex-col gap-1">
+                                    <span className="text-[10px] font-semibold text-slate-500">Tahun</span>
                                     <SelectBox
                                         variant="sm"
                                         value={tahun}
-                                        onChange={(e) =>
-                                            ubahPeriode(bulan, e.target.value)
-                                        }
+                                        onChange={(e) => ubahPeriode(bulan, e.target.value)}
                                     >
                                         {Array.from(
                                             { length: 7 },
-                                            (_, index) =>
-                                                new Date().getFullYear() - 3 + index
+                                            (_, index) => new Date().getFullYear() - 3 + index
                                         ).map((year) => (
                                             <option key={year} value={year}>
                                                 {year}
@@ -3021,17 +3329,12 @@ export default function Show({
                                     </SelectBox>
                                 </label>
 
-                                <label className="flex min-w-[130px] flex-col gap-1.5">
-                                    <span className="text-[11px] font-semibold text-slate-500">
-                                        Shift
-                                    </span>
-
+                                <label className="flex w-[120px] flex-col gap-1">
+                                    <span className="text-[10px] font-semibold text-slate-500">Shift</span>
                                     <SelectBox
                                         variant="sm"
                                         value={shiftFilter}
-                                        onChange={(e) =>
-                                            setShiftFilter(e.target.value)
-                                        }
+                                        onChange={(e) => setShiftFilter(e.target.value)}
                                     >
                                         <option value="all">Semua Shift</option>
                                         <option value="A">Shift A</option>
@@ -3039,17 +3342,32 @@ export default function Show({
                                     </SelectBox>
                                 </label>
 
-                                <a
-                                    href={`/check-sheets/${checkSheet.id}/export-excel?bulan=${bulan}&tahun=${tahun}&line_id=${line?.id ?? ''}`}
-                                    className={btnSoftGreen}
-                                >
-                                    <Icon type="excel" className="h-3.5 w-3.5" />
-                                    Export Excel
-                                </a>
+                                {/* Frekuensi tidak berlaku untuk KWH (selalu harian) */}
+                                {!pakaiActual && (
+                                    <label className="flex w-[108px] flex-col gap-1">
+                                        <span className="text-[10px] font-semibold text-slate-500">Frekuensi</span>
+                                        <SelectBox
+                                            variant="sm"
+                                            value={frekFilter}
+                                            onChange={(e) => setFrekFilter(e.target.value)}
+                                        >
+                                            <option value="all">Semua</option>
+                                            <option value="daily">Harian</option>
+                                            <option value="weekly">Mingguan</option>
+                                            <option value="monthly">Bulanan</option>
+                                        </SelectBox>
+                                    </label>
+                                )}
+
+                                <ExportMenu
+                                    checkSheetId={checkSheet.id}
+                                    bulan={bulan}
+                                    tahun={tahun}
+                                    lineId={line?.id}
+                                />
                             </div>
                         </div>
                     </section>
-
                     {/* INSPECTION POINT */}
                     <section
                         style={{ animationDelay: '80ms' }}
@@ -3064,7 +3382,7 @@ export default function Show({
                                     ? 'Isi Actual dan Catatan harian, Selisih dihitung otomatis.'
                                     : pakaiPlanAct
                                     ? 'Centang Plan / Act, klik ikon catatan untuk menambah catatan atau abnormality.'
-                                    : 'Kelola titik pemeriksaan, checklist harian, catatan, dan abnormality.'
+                                    : 'Kelola titik pemeriksaan, checklist harian / mingguan / bulanan, catatan, dan abnormality.'
                             }
                             count={`${filteredItems.length} item`}
                             action={
@@ -3141,6 +3459,11 @@ export default function Show({
                                     <span className="font-bold text-red-600">Abn</span> =
                                     catat abnormality di kotak ini
                                 </span>
+
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="inline-block h-2.5 w-4 rounded bg-red-100 ring-1 ring-red-200" />
+                                    Sabtu / Minggu
+                                </span>
                             </div>
                         )}
 
@@ -3160,6 +3483,17 @@ export default function Show({
                                 <span className="inline-flex items-center gap-1.5">
                                     <span className="inline-block h-2.5 w-2.5 rounded-full bg-red-500" />
                                     Dot merah = ada abnormality
+                                </span>
+
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="inline-block h-2.5 w-4 rounded bg-red-100 ring-1 ring-red-200" />
+                                    Sabtu / Minggu
+                                </span>
+
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="rounded bg-sky-50 px-1 text-[10px] font-bold text-sky-700">Mingguan</span>
+                                    <span className="rounded bg-violet-50 px-1 text-[10px] font-bold text-violet-700">Bulanan</span>
+                                    centang sekali saat pengecekan
                                 </span>
                             </div>
                         )}
@@ -3214,28 +3548,42 @@ export default function Show({
                                         </th>
 
                                         {tanggal.map((itemTanggal, index) => {
-                                            const tanggalValue =
-                                                getTanggalValue(itemTanggal);
-                                            const tanggalLengkap =
-                                                getTanggalLengkap(
-                                                    itemTanggal,
-                                                    bulan,
-                                                    tahun
-                                                );
+                                            const tanggalValue = getTanggalValue(itemTanggal);
+                                            const tanggalLengkap = getTanggalLengkap(
+                                                itemTanggal,
+                                                bulan,
+                                                tahun
+                                            );
+                                            const libur = jenisLibur(tanggalLengkap);
 
                                             return (
                                                 <th
                                                     key={tanggalLengkap || index}
                                                     colSpan={duaBaris ? 2 : 1}
+                                                    title={
+                                                        libur === 'minggu'
+                                                            ? 'Minggu'
+                                                            : libur === 'sabtu'
+                                                            ? 'Sabtu'
+                                                            : undefined
+                                                    }
                                                     className={`${
                                                         pakaiActual
                                                             ? 'min-w-[108px]'
                                                             : duaBaris
                                                             ? ''
                                                             : 'w-10 min-w-10'
-                                                    } border-b border-l border-slate-200 bg-slate-50 px-1 py-3 text-center text-[11px] font-bold text-slate-600`}
+                                                    } border-b border-l border-slate-200 px-1 py-3 text-center text-[11px] font-bold ${
+                                                        libur
+                                                            ? `${bgLiburClass(libur)} text-red-600`
+                                                            : 'bg-slate-50 text-slate-600'
+                                                    }`}
                                                 >
-                                                    <div className="mx-auto flex h-6 w-6 items-center justify-center rounded-md bg-white tabular-nums shadow-sm ring-1 ring-slate-200">
+                                                    <div
+                                                        className={`mx-auto flex h-6 w-6 items-center justify-center rounded-md bg-white tabular-nums shadow-sm ring-1 ${
+                                                            libur ? 'ring-red-200' : 'ring-slate-200'
+                                                        }`}
+                                                    >
                                                         {tanggalValue}
                                                     </div>
                                                 </th>
@@ -3247,19 +3595,24 @@ export default function Show({
                                     {duaBaris && (
                                         <tr>
                                             {tanggal.map((itemTanggal, index) => {
-                                                const key =
-                                                    getTanggalLengkap(
-                                                        itemTanggal,
-                                                        bulan,
-                                                        tahun
-                                                    ) || index;
+                                                const tl = getTanggalLengkap(
+                                                    itemTanggal,
+                                                    bulan,
+                                                    tahun
+                                                );
+                                                const bg =
+                                                    bgLiburClass(jenisLibur(tl)) || 'bg-slate-50';
 
                                                 return (
-                                                    <React.Fragment key={key}>
-                                                        <th className="w-10 min-w-[40px] border-b border-l border-slate-200 bg-slate-50 px-1 py-1.5 text-center text-[10px] font-bold text-blue-600">
+                                                    <React.Fragment key={tl || index}>
+                                                        <th
+                                                            className={`w-10 min-w-[40px] border-b border-l border-slate-200 px-1 py-1.5 text-center text-[10px] font-bold text-blue-600 ${bg}`}
+                                                        >
                                                             Plan
                                                         </th>
-                                                        <th className="w-10 min-w-[40px] border-b border-slate-200 bg-slate-50 px-1 py-1.5 text-center text-[10px] font-bold text-emerald-600">
+                                                        <th
+                                                            className={`w-10 min-w-[40px] border-b border-slate-200 px-1 py-1.5 text-center text-[10px] font-bold text-emerald-600 ${bg}`}
+                                                        >
                                                             Act
                                                         </th>
                                                     </React.Fragment>
@@ -3294,7 +3647,29 @@ export default function Show({
                                             </td>
                                         </tr>
                                     ) : (
-                                        filteredItems.map((item) => {
+                                        kelompok.map((g) => (
+                                            <React.Fragment key={g.key}>
+                                                {g.label && (
+                                                    <tr>
+                                                        <td
+                                                            colSpan={6 + tanggal.length * (duaBaris ? 2 : 1)}
+                                                            className={`border-b border-slate-200 p-0 ${g.cls}`}
+                                                        >
+                                                            <div className="sticky left-0 flex w-fit items-center gap-2 px-4 py-2">
+                                                                <span className="text-xs font-extrabold uppercase tracking-wide">
+                                                                    {g.label}
+                                                                </span>
+                                                                <span className="text-[11px] font-medium opacity-70">
+                                                                    · {g.desc} · {g.items.length} item
+                                                                </span>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                )}
+
+                                                {g.items.map((item) => {
+                                                    const frek = frekuensiItem(item);
+
                                             // hitung selisih otomatis sekali per item
                                             const nilaiMap = pakaiActual
                                                 ? hitungNilai(item)
@@ -3310,11 +3685,19 @@ export default function Show({
                                                         {nomorUrut[item.id]}
                                                     </td>
 
-                                                    {/* Inspection Point (sticky) */}
+                                                    {/* Inspection Point (sticky)*/}
                                                     <td className="sticky left-[48px] z-10 border-b border-slate-100 bg-white px-3 py-2 shadow-[4px_0_8px_-4px_rgba(15,23,42,0.10)] transition-colors group-hover:bg-slate-50">
                                                         <div className="text-sm font-semibold text-slate-800">
                                                             {item.inspection_point}
                                                         </div>
+
+                                                        {/* {frek !== 'daily' && (
+                                                            <span
+                                                                className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-bold ring-1 ring-inset ${FREKUENSI[frek].cls}`}
+                                                            >
+                                                                {FREKUENSI[frek].label}
+                                                            </span>
+                                                        )} */}
                                                     </td>
 
                                                     <td className="border-b border-slate-100 px-3 py-2 text-xs text-slate-600">
@@ -3355,34 +3738,48 @@ export default function Show({
                                                         </div>
                                                     </td>
 
-                                                    {tanggal.map((itemTanggal, idx) => {
-                                                        const tanggalLengkap =
-                                                            getTanggalLengkap(
-                                                                itemTanggal,
-                                                                bulan,
-                                                                tahun
-                                                            );
+                                                    {blokMap[frek].map((blok, idx) => {
+                                                        const tanggalLengkap = blok.mulai;
 
-                                                        const statusAbn = statusAbnormal(item.id, tanggalLengkap);
+                                                        const statusAbn = statusAbnormal(
+                                                            item.id,
+                                                            blok.mulai,
+                                                            blok.akhir
+                                                        );
 
                                                         // titik merah hanya untuk abnormality yang belum Closed
                                                         const adaAbnormal =
                                                             statusAbn === 'open' || statusAbn === 'progress';
 
-                                                        // ---------- MODE KWH: Actual / Selisih / Catatan / Abn ----------
+                                                        // hanya kolom HARIAN yang diwarnai Sabtu/Minggu
+                                                        // (mingguan/bulanan menggabung banyak hari)
+                                                        const bgLibur =
+                                                            frek === 'daily'
+                                                                ? bgLiburClass(jenisLibur(tanggalLengkap))
+                                                                : '';
+
+                                                        const ket = blok.label
+                                                            ? `${blok.label} (tgl ${Number(
+                                                                  blok.mulai.slice(8, 10)
+                                                              )}–${Number(blok.akhir.slice(8, 10))})`
+                                                            : '';
+
+                                                        // ---------- MODE KWH (selalu harian) ----------
                                                         if (pakaiActual) {
-                                                            const nilai =
-                                                                nilaiMap[tanggalLengkap];
+                                                            const nilai = nilaiMap[tanggalLengkap];
 
                                                             return (
                                                                 <td
                                                                     key={tanggalLengkap || idx}
-                                                                    className="idx-nilai border-b border-l border-slate-100 px-1 py-1.5 text-center align-top"
+                                                                    className={`idx-nilai border-b border-l border-slate-100 px-1 py-1.5 text-center align-top ${bgLibur}`}
                                                                 >
                                                                     <NilaiCell
                                                                         nilai={nilai}
                                                                         abnormalCount={
-                                                                            abnormalAktifDi(item.id, tanggalLengkap).length
+                                                                            abnormalAktifDi(
+                                                                                item.id,
+                                                                                tanggalLengkap
+                                                                            ).length
                                                                         }
                                                                         onAbnormal={() =>
                                                                             bukaAbnormalityKwh(
@@ -3403,19 +3800,23 @@ export default function Show({
                                                         }
 
                                                         // ---------- MODE PLAN / ACT: 2 kolom, masing-masing checkbox ----------
-                                                        // ---------- MODE PLAN / ACT: 2 kolom, masing-masing checkbox ----------
                                                         if (pakaiPlanAct) {
                                                             const cl = getChecklist(item, tanggalLengkap);
                                                             const plan = Boolean(cl?.plan);
                                                             const act = Boolean(cl?.status);
-                                                            const adaCatatanPlan = Boolean(String(cl?.catatan_plan ?? '').trim());
-                                                            const adaCatatanAct = Boolean(String(cl?.catatan ?? '').trim());
+                                                            const adaCatatanPlan = Boolean(
+                                                                String(cl?.catatan_plan ?? '').trim()
+                                                            );
+                                                            const adaCatatanAct = Boolean(
+                                                                String(cl?.catatan ?? '').trim()
+                                                            );
 
                                                             return (
                                                                 <React.Fragment key={tanggalLengkap || idx}>
                                                                     <td
+                                                                        colSpan={blok.hari}
                                                                         className={`border-b border-l border-slate-100 px-1 py-1.5 text-center transition-colors ${
-                                                                            plan ? 'bg-blue-50/70' : ''
+                                                                            plan ? 'bg-blue-50/70' : bgLibur
                                                                         }`}
                                                                     >
                                                                         <div className="flex flex-col items-center gap-1">
@@ -3423,20 +3824,31 @@ export default function Show({
                                                                                 checked={plan}
                                                                                 tone="blue"
                                                                                 catatan={adaCatatanPlan}
-                                                                                title={plan ? 'Batalkan Plan' : 'Tandai Plan'}
-                                                                                onClick={() => toggleChecklist(item, tanggalLengkap, 'plan')}
+                                                                                title={`${ket ? ket + ': ' : ''}${
+                                                                                    plan ? 'Batalkan Plan' : 'Tandai Plan'
+                                                                                }`}
+                                                                                onClick={() =>
+                                                                                    toggleChecklist(
+                                                                                        item,
+                                                                                        tanggalLengkap,
+                                                                                        'plan'
+                                                                                    )
+                                                                                }
                                                                             />
 
                                                                             <CatatanBtn
                                                                                 ada={adaCatatanPlan}
-                                                                                onClick={() => bukaCatatan(item, tanggalLengkap, 'plan')}
+                                                                                onClick={() =>
+                                                                                    bukaCatatan(item, blok, 'plan')
+                                                                                }
                                                                             />
                                                                         </div>
                                                                     </td>
 
                                                                     <td
+                                                                        colSpan={blok.hari}
                                                                         className={`border-b border-slate-100 px-1 py-1.5 text-center transition-colors ${
-                                                                            act ? 'bg-emerald-50/70' : ''
+                                                                            act ? 'bg-emerald-50/70' : bgLibur
                                                                         }`}
                                                                     >
                                                                         <div className="flex flex-col items-center gap-1">
@@ -3445,13 +3857,23 @@ export default function Show({
                                                                                 tone="emerald"
                                                                                 catatan={adaCatatanAct}
                                                                                 abnormality={adaAbnormal}
-                                                                                title={act ? 'Batalkan Act' : 'Tandai Act'}
-                                                                                onClick={() => toggleChecklist(item, tanggalLengkap, 'status')}
+                                                                                title={`${ket ? ket + ': ' : ''}${
+                                                                                    act ? 'Batalkan Act' : 'Tandai Act'
+                                                                                }`}
+                                                                                onClick={() =>
+                                                                                    toggleChecklist(
+                                                                                        item,
+                                                                                        tanggalLengkap,
+                                                                                        'status'
+                                                                                    )
+                                                                                }
                                                                             />
 
                                                                             <CatatanBtn
                                                                                 ada={adaCatatanAct}
-                                                                                onClick={() => bukaCatatan(item, tanggalLengkap, 'status')}
+                                                                                onClick={() =>
+                                                                                    bukaCatatan(item, blok, 'status')
+                                                                                }
                                                                             />
                                                                         </div>
                                                                     </td>
@@ -3460,15 +3882,76 @@ export default function Show({
                                                         }
 
                                                         // ---------- MODE BIASA: centang + catatan ----------
+
+                                                        // ---------- MODE BIASA, MINGGUAN / BULANAN: kotak per tanggal ----------
+                                                        // ---------- MODE BIASA, MINGGUAN / BULANAN ----------
+                                                        // Tampilan sama persis dengan harian: tiap tanggal 1 kotak + tombol catatan.
+                                                        // Di balik layar tetap 1 centang per blok (centang di tanggal yang diklik).
+                                                        if (frek !== 'daily') {
+                                                            const baris = cariChecklistBlok(item, blok);
+
+                                                            const tglCentang = baris?.status
+                                                                ? String(baris.tanggal).substring(0, 10)
+                                                                : null;
+
+                                                            // tanggal tempat catatan & titik merah ditampilkan
+                                                            const tglCatatan = baris
+                                                                ? String(baris.tanggal).substring(0, 10)
+                                                                : blok.mulai;
+
+                                                            const adaCatatanBlok = Boolean(String(baris?.catatan ?? '').trim());
+
+                                                            return (
+                                                                <React.Fragment key={tanggalLengkap || idx}>
+                                                                    {hariDalamBlok(blok).map((tgl) => {
+                                                                        const aktif = tgl === tglCentang;
+                                                                        const pegang = tgl === tglCatatan;
+                                                                        const hariKe = Number(tgl.slice(8, 10));
+
+                                                                        return (
+                                                                            <td
+                                                                                key={tgl}
+                                                                                className={`border-b border-l border-slate-100 px-1 py-1.5 text-center transition-colors ${
+                                                                                    aktif ? 'bg-emerald-50/70' : bgLiburClass(jenisLibur(tgl))
+                                                                                }`}
+                                                                            >
+                                                                                <div className="flex flex-col items-center gap-1">
+                                                                                    <CheckBtn
+                                                                                        checked={aktif}
+                                                                                        tone="emerald"
+                                                                                        catatan={pegang && adaCatatanBlok}
+                                                                                        abnormality={pegang && adaAbnormal}
+                                                                                        title={
+                                                                                            aktif
+                                                                                                ? 'Klik untuk membatalkan'
+                                                                                                : `Centang di tgl ${hariKe}`
+                                                                                        }
+                                                                                        onClick={() => toggleChecklist(item, tgl)}
+                                                                                    />
+
+                                                                                    <CatatanBtn
+                                                                                        ada={pegang && adaCatatanBlok}
+                                                                                        onClick={() => bukaCatatan(item, blok)}
+                                                                                    />
+                                                                                </div>
+                                                                            </td>
+                                                                        );
+                                                                    })}
+                                                                </React.Fragment>
+                                                            );
+                                                        }
                                                         const checklist = getChecklist(item, tanggalLengkap);
                                                         const checked = Boolean(checklist?.status);
-                                                        const adaCatatan = Boolean(String(checklist?.catatan ?? '').trim());
+                                                        const adaCatatan = Boolean(
+                                                            String(checklist?.catatan ?? '').trim()
+                                                        );
 
                                                         return (
                                                             <td
                                                                 key={tanggalLengkap || idx}
+                                                                colSpan={blok.hari}
                                                                 className={`border-b border-l border-slate-100 px-1 py-1.5 text-center transition-colors ${
-                                                                    checked ? 'bg-emerald-50/70' : ''
+                                                                    checked ? 'bg-emerald-50/70' : bgLibur
                                                                 }`}
                                                             >
                                                                 <div className="flex flex-col items-center gap-1">
@@ -3477,21 +3960,29 @@ export default function Show({
                                                                         tone="emerald"
                                                                         catatan={adaCatatan}
                                                                         abnormality={adaAbnormal}
-                                                                        title={checked ? 'Klik untuk membatalkan' : 'Klik untuk menandai selesai'}
-                                                                        onClick={() => toggleChecklist(item, tanggalLengkap)}
+                                                                        title={`${ket ? ket + ': ' : ''}${
+                                                                            checked
+                                                                                ? 'Klik untuk membatalkan'
+                                                                                : 'Klik untuk menandai selesai'
+                                                                        }`}
+                                                                        onClick={() =>
+                                                                            toggleChecklist(item, tanggalLengkap)
+                                                                        }
                                                                     />
 
                                                                     <CatatanBtn
                                                                         ada={adaCatatan}
-                                                                        onClick={() => bukaCatatan(item, tanggalLengkap)}
+                                                                        onClick={() => bukaCatatan(item, blok)}
                                                                     />
                                                                 </div>
                                                             </td>
                                                         );
-                                                    })}
-                                                </tr>
-                                            );
-                                        })
+                                                        })}
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </React.Fragment>
+                                        ))
                                     )}
                                 </tbody>
                             </table>
@@ -3550,7 +4041,7 @@ export default function Show({
                                         <th className={`w-32 text-left ${tableHead}`}>
                                             Tanggal
                                         </th>
-                                        
+
                                         <th className={`min-w-[200px] text-left ${tableHead}`}>
                                             Item
                                         </th>
@@ -3827,6 +4318,7 @@ export default function Show({
                             errors={errors}
                             withPlaceholder
                             nomor={nomorBerikutnya(data.shift)}
+                            tampilFrekuensi={!pakaiActual}
                         />
 
                         <FormActions
@@ -3858,6 +4350,7 @@ export default function Show({
                                     ? nomorUrut[editingItem.id]
                                     : nomorBerikutnya(editData.shift)
                             }
+                            tampilFrekuensi={!pakaiActual}
                         />
 
                         <FormActions
@@ -3931,7 +4424,7 @@ export default function Show({
                 </Modal>
             )}
 
-            {/* MODAL - CATATAN CHECKLIST + ABNORMALITY PER KOTAK */}
+            {/* MODAL - CATATAN CHECKLIST + ABNORMALITY PER KOTAK / BLOK */}
             <CatatanModal
                 target={catatanTarget}
                 value={catatanText}
@@ -3944,7 +4437,11 @@ export default function Show({
                 tahun={tahun}
                 abnormalList={
                     catatanTarget
-                        ? abnormalDi(catatanTarget.item.id, catatanTarget.tanggal)
+                        ? abnormalDi(
+                              catatanTarget.item.id,
+                              catatanTarget.tanggal,
+                              catatanTarget.akhir ?? catatanTarget.tanggal
+                          )
                         : []
                 }
                 checkSheet={checkSheet}
@@ -3952,6 +4449,15 @@ export default function Show({
                 preventifOptions={preventifOptions}
                 notify={notify}
                 confirm={setConfirmDialog}
+            />
+
+            {/* PENGINGAT CEK BULAN / TAHUN / SHIFT */}
+            <ReminderDialog
+                open={showReminder}
+                onClose={() => setShowReminder(false)}
+                bulan={namaBulan[bulan - 1]}
+                tahun={tahun}
+                line={line}
             />
 
             {/* DIALOG KONFIRMASI (simpan / edit / hapus) */}

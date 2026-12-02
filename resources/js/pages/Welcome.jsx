@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { printLaporanBulanan, printLaporanTahunan, printLaporanLengkap } from './monthlyPdf';
 import IntroLoader from './IntroLoader';
@@ -62,22 +62,74 @@ const ICON_TREND = 'M3 17l6-6 4 4 8-8M14 7h7v7';
 const ICON_TABLE =
     'M3.5 10h17M9 4.5v15M15 4.5v15M5.5 4.5h13a2 2 0 012 2v11a2 2 0 01-2 2h-13a2 2 0 01-2-2v-11a2 2 0 012-2z';
 const ICON_CLOSE = 'M6 6l12 12M18 6L6 18';
+// monitor / layar
+const ICON_MONITOR = [
+    'M4 5h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1z',
+    'M8 21h8M12 17v4',
+    'M7 12l3-3 2.5 2.5L17 8',
+];
+// buka di tab baru
+const ICON_EXTERNAL = [
+    'M14 4h6v6',
+    'M20 4l-9 9',
+    'M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4',
+];
+// muat ulang
+const ICON_REFRESH = [
+    'M4 4v5h5',
+    'M20 20v-5h-5',
+    'M5.6 15a8 8 0 0013.9 2M18.4 9A8 8 0 004.5 7',
+];
+
+/* ------------------------------------------------------------------
+| MONITORING (aplikasi lain, satu server, beda port)
+| Ubah di sini kalau port / path berubah.
+------------------------------------------------------------------ */
+const MONITORING_PORT = 8081;
+const MONITORING_PATH = '/giora/monitoring.php';
+const MONITORING_HOST = '192.168.215.12'; // IP server monitoring
+const MONITORING_FALLBACK = `http://${MONITORING_HOST}:${MONITORING_PORT}${MONITORING_PATH}`;
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'];
+
+// Slide Monitoring TIDAK memakai durasi detik dari dropdown.
+// Dia jalan sesuai waktunya sendiri (Giora), lalu giora mengirim sinyal
+// "selesai" lewat postMessage. Setelah itu dashboard lanjut ke Preventif.
+const MONITORING_DONE_EVENT = 'giora:done';
+// Pengaman: kalau sinyal tidak pernah datang, pindah juga setelah sekian detik.
+const MONITORING_MAX_SECONDS = 900;
+
+// Pakai hostname yang sama dengan yang dipakai membuka dashboard ini.
+// Kalau dashboard dibuka lewat localhost / 127.0.0.1, pakai IP server,
+// karena port monitoring tidak tersedia di alamat loopback.
+function buildMonitoringUrl() {
+    if (typeof window === 'undefined') return MONITORING_FALLBACK;
+
+    const { protocol, hostname } = window.location;
+    const host = LOCAL_HOSTS.includes(hostname) ? MONITORING_HOST : hostname;
+
+    return `${protocol}//${host}:${MONITORING_PORT}${MONITORING_PATH}`;
+}
 
 /* ------------------------------------------------------------------
 | MENU + URUTAN SLIDE (berputar otomatis)
-| Preventif tahunan -> Preventif bulanan -> Check Sheet -> Overhaul
+| Preventif tahunan -> Preventif bulanan -> Check Sheet -> Overhaul -> Monitoring
+|
+| factor = pengali durasi slide (1 = sama dengan durasi yang dipilih,
+| 2 = dua kali lebih lama, dst).
 ------------------------------------------------------------------ */
 const SECTIONS = [
     { id: 'preventif', label: 'Preventive', icon: ICON_CHART },
     { id: 'checksheet', label: 'Check Sheet', icon: ICON_SHEET },
     { id: 'overhaul', label: 'Overhaul', icon: ICON_GEAR },
+    { id: 'monitoring', label: 'Monitoring', icon: ICON_MONITOR },
 ];
 
 const SLIDES = [
-    { section: 'preventif', key: 'annual' },
-    { section: 'preventif', key: 'monthly' },
-    { section: 'checksheet', key: 'checksheet' },
-    { section: 'overhaul', key: 'overhaul' },
+    { section: 'preventif', key: 'annual', factor: 1 },
+    { section: 'preventif', key: 'monthly', factor: 1 },
+    { section: 'checksheet', key: 'checksheet', factor: 1 },
+    { section: 'overhaul', key: 'overhaul', factor: 1 },
+    { section: 'monitoring', key: 'monitoring', factor: 1, waitForDone: true },
 ];
 
 const TONE = {
@@ -121,15 +173,17 @@ const DASHBOARD_CSS = `
     from { transform: translateY(40px); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
 }
+@keyframes spin { to { transform: rotate(360deg); } }
 .page-fade { animation: pageFade 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 .drawer-up { animation: drawerUp 300ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.spin-slow { animation: spin 900ms linear infinite; }
 
 .dash-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
 .dash-scroll::-webkit-scrollbar-track { background: transparent; }
 .dash-scroll::-webkit-scrollbar-thumb { background: rgba(143, 155, 209, 0.35); border-radius: 999px; }
 
 @media (prefers-reduced-motion: reduce) {
-    .page-fade, .drawer-up { animation: none !important; }
+    .page-fade, .drawer-up, .spin-slow { animation: none !important; }
 }
 `;
 
@@ -244,6 +298,45 @@ function EmptyPanel({ text = 'Tidak ada data pada periode ini' }) {
     return (
         <div className="flex h-full min-h-[300px] items-center justify-center rounded-2xl border border-dashed border-white/40 bg-white/90 text-sm font-semibold text-slate-500">
             {text}
+        </div>
+    );
+}
+
+/* Panel Monitoring: menampilkan halaman port 8081 di dalam dashboard.
+   Komponen ini di-mount ulang (key) setiap slide Monitoring muncul,
+   jadi halaman monitoring selalu dimuat segar. */
+function MonitoringPanel({ url, reloadKey }) {
+    const [loaded, setLoaded] = useState(false);
+
+    useEffect(() => {
+        setLoaded(false);
+    }, [reloadKey]);
+
+    return (
+        <div className="relative h-full min-h-[420px] overflow-hidden rounded-2xl border border-white/20 bg-white shadow-2xl shadow-blue-950/40">
+            {!loaded && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-slate-50 text-slate-500">
+                    <span className="spin-slow h-8 w-8 rounded-full border-[3px] border-slate-200 border-t-blue-600" />
+                    <p className="text-xs font-semibold">Memuat halaman monitoring...</p>
+                    <a
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-bold text-blue-600 underline-offset-2 hover:underline"
+                    >
+                        Tidak tampil? Buka di tab baru
+                    </a>
+                </div>
+            )}
+
+            <iframe
+                key={reloadKey}
+                src={url}
+                title="Monitoring"
+                onLoad={() => setLoaded(true)}
+                className="h-full w-full border-0 bg-white"
+                allow="fullscreen"
+            />
         </div>
     );
 }
@@ -365,6 +458,8 @@ export default function Welcome({
     setDivColors(warnaDivisi);
     const isLoggedIn = Boolean(usePage().props?.auth?.user);
 
+    const monitoringUrl = useMemo(() => buildMonitoringUrl(), []);
+
     const [selectedMonth, setSelectedMonth] = useState(Number(bulan));
     const [selectedYear, setSelectedYear] = useState(Number(tahun));
 
@@ -388,10 +483,17 @@ export default function Welcome({
     const [slideIndex, setSlideIndex] = useState(0);
     const [isPlaying, setIsPlaying] = useState(true);
     const [showTable, setShowTable] = useState(false);
+    const [monitoringReload, setMonitoringReload] = useState(0);
 
     const slide = SLIDES[slideIndex];
     const section = slide.section;
-    const activeSlide = slide.key; // 'annual' | 'monthly' | 'checksheet' | 'overhaul'
+    const activeSlide = slide.key; // 'annual' | 'monthly' | 'checksheet' | 'overhaul' | 'monitoring'
+    const isMonitoring = activeSlide === 'monitoring';
+
+    // durasi efektif slide aktif (detik)
+    const effectiveDuration = slide.waitForDone
+        ? MONITORING_MAX_SECONDS
+        : Number(slideDuration) * (slide.factor ?? 1);
 
     // Slide berhenti berputar saat tabel dibuka
     const autoRunning = isPlaying && introDone && !showTable;
@@ -404,10 +506,36 @@ export default function Welcome({
 
         const timer = setTimeout(() => {
             setSlideIndex((current) => (current + 1) % SLIDES.length);
-        }, Number(slideDuration) * 1000);
+        }, effectiveDuration * 1000);
 
         return () => clearTimeout(timer);
-    }, [autoRunning, slideIndex, slideDuration]);
+    }, [autoRunning, slideIndex, effectiveDuration]);
+
+    // Giora selesai sampai halaman terakhir -> lanjut ke slide berikutnya (Preventif)
+    useEffect(() => {
+        if (!autoRunning) return undefined;
+
+        let expectedOrigin = null;
+
+        try {
+            expectedOrigin = new URL(monitoringUrl).origin;
+        } catch (e) {
+            expectedOrigin = null;
+        }
+
+        const onMessage = (event) => {
+            if (expectedOrigin && event.origin !== expectedOrigin) return;
+            if (event.data?.type !== MONITORING_DONE_EVENT) return;
+
+            setSlideIndex((current) =>
+                SLIDES[current].waitForDone ? (current + 1) % SLIDES.length : current
+            );
+        };
+
+        window.addEventListener('message', onMessage);
+
+        return () => window.removeEventListener('message', onMessage);
+    }, [autoRunning, monitoringUrl]);
 
     // Tiap slide berganti: reset animasi supaya grafik tumbuh lagi
     useEffect(() => {
@@ -689,6 +817,13 @@ export default function Welcome({
                 },
             ],
         };
+    } else if (section === 'monitoring') {
+        // Slide monitoring tidak memakai kartu KPI (layar penuh untuk iframe)
+        kpiInfo = {
+            title: 'Monitoring',
+            period: 'Live',
+            cards: [],
+        };
     } else {
         kpiInfo = {
             title: 'Overhaul Mesin SC2',
@@ -855,7 +990,7 @@ export default function Welcome({
                 ]}
             />
         );
-    } else {
+    } else if (activeSlide === 'overhaul') {
         drawer = (
             <DataTable
                 columns={[
@@ -979,11 +1114,11 @@ export default function Welcome({
 
                     {/* progres pergantian slide */}
                     <div className="absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-white/5">
-                        {autoRunning && (
+                        {autoRunning && !slide.waitForDone && (
                             <div
-                                key={`${slideIndex}-${slideDuration}`}
+                                key={`${slideIndex}-${effectiveDuration}`}
                                 className="h-full origin-left bg-gradient-to-r from-sky-400 via-blue-500 to-white"
-                                style={{ animation: `slideProgress ${slideDuration}s linear forwards` }}
+                                style={{ animation: `slideProgress ${effectiveDuration}s linear forwards` }}
                             />
                         )}
                     </div>
@@ -1012,7 +1147,11 @@ export default function Welcome({
                             </h2>
 
                             <span className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold text-white">
-                                <Icon d={ICON_CALENDAR} className="h-3.5 w-3.5" strokeWidth={2} />
+                                <Icon
+                                    d={isMonitoring ? ICON_MONITOR : ICON_CALENDAR}
+                                    className="h-3.5 w-3.5"
+                                    strokeWidth={2}
+                                />
                                 {kpiInfo.period}
                             </span>
                         </div>
@@ -1145,33 +1284,59 @@ export default function Welcome({
                                 </>
                             )}
 
-                            <GhostBtn onClick={() => setShowTable(true)} title="Lihat tabel rincian">
-                                <Icon d={ICON_TABLE} className="h-3.5 w-3.5" strokeWidth={2} />
-                                Tabel
-                            </GhostBtn>
+                            {isMonitoring && (
+                                <>
+                                    <GhostBtn
+                                        onClick={() => setMonitoringReload((k) => k + 1)}
+                                        title="Muat ulang halaman monitoring"
+                                    >
+                                        <Icon d={ICON_REFRESH} className="h-3.5 w-3.5" strokeWidth={2} />
+                                        Muat ulang
+                                    </GhostBtn>
+                                    <a
+                                        href={monitoringUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        title="Buka monitoring di tab baru"
+                                        className="flex h-8 items-center gap-1.5 rounded-lg border border-white/25 bg-white px-3 text-[11px] font-bold text-slate-700 transition hover:bg-blue-50"
+                                    >
+                                        <Icon d={ICON_EXTERNAL} className="h-3.5 w-3.5" strokeWidth={2} />
+                                        Tab baru
+                                    </a>
+                                </>
+                            )}
+
+                            {!isMonitoring && (
+                                <GhostBtn onClick={() => setShowTable(true)} title="Lihat tabel rincian">
+                                    <Icon d={ICON_TABLE} className="h-3.5 w-3.5" strokeWidth={2} />
+                                    Tabel
+                                </GhostBtn>
+                            )}
                         </div>
                     </div>
 
-                    {/* KPI */}
-                    <div className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
-                        {kpiInfo.cards.map((card, i) => (
-                            <KpiTile
-                                key={`${activeSlide}-${card.label}`}
-                                color={TONE[card.tone]}
-                                icon={card.icon}
-                                label={card.label}
-                                value={card.value}
-                                decimals={card.decimals}
-                                suffix={card.suffix}
-                                hint={card.hint}
-                                progress={card.progress}
-                                ring={card.ring}
-                                visible={pageLoaded}
-                                replayKey={chartAnimationKey}
-                                delay={80 * (i + 1)}
-                            />
-                        ))}
-                    </div>
+                    {/* KPI (disembunyikan di slide Monitoring supaya layar penuh) */}
+                    {!isMonitoring && (
+                        <div className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
+                            {kpiInfo.cards.map((card, i) => (
+                                <KpiTile
+                                    key={`${activeSlide}-${card.label}`}
+                                    color={TONE[card.tone]}
+                                    icon={card.icon}
+                                    label={card.label}
+                                    value={card.value}
+                                    decimals={card.decimals}
+                                    suffix={card.suffix}
+                                    hint={card.hint}
+                                    progress={card.progress}
+                                    ring={card.ring}
+                                    visible={pageLoaded}
+                                    replayKey={chartAnimationKey}
+                                    delay={80 * (i + 1)}
+                                />
+                            ))}
+                        </div>
+                    )}
 
                     {/* GRAFIK (mengisi sisa tinggi layar) */}
                     <div key={activeSlide} className="page-fade min-h-0 flex-1">
@@ -1216,11 +1381,18 @@ export default function Welcome({
                                 animated={chartAnimated}
                             />
                         )}
+
+                        {isMonitoring && (
+                            <MonitoringPanel
+                                url={monitoringUrl}
+                                reloadKey={`${slideIndex}-${monitoringReload}`}
+                            />
+                        )}
                     </div>
                 </main>
 
                 {/* LACI TABEL */}
-                {showTable && (
+                {showTable && !isMonitoring && (
                     <div className="fixed inset-0 z-50 flex items-end bg-black/50 backdrop-blur-[2px]">
                         <button
                             type="button"

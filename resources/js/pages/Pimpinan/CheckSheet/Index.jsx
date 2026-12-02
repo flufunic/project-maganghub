@@ -907,6 +907,7 @@ export default function Index({
                                         <tr className="bg-slate-50/70">
                                             <th className={thClass}>Minggu</th>
                                             <th className={thClass}>Divisi</th>
+                                            <th className={thClass}>Check Sheet</th>
                                             <th className={thClass}>Dikirim Oleh</th>
                                             <th className={thClass}>Waktu Pengiriman</th>
                                             <th className={thClass}>Status</th>
@@ -945,6 +946,16 @@ export default function Index({
                                                         ) : (
                                                             <span className="text-slate-300">
                                                                 -
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-5 py-4 font-medium text-slate-800">
+                                                        {item.check_sheet ?? (
+                                                            <span className="text-xs font-normal text-slate-400">Semua check sheet (data lama)</span>
+                                                        )}
+                                                        {item.shift_label && (
+                                                            <span className="ml-2 rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-bold text-violet-700">
+                                                                {item.shift_label}
                                                             </span>
                                                         )}
                                                     </td>
@@ -1106,9 +1117,9 @@ export default function Index({
                             </h3>
 
                             <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-slate-500">
-                                {hapusItem.divisi
-                                    ? `${hapusItem.divisi} · `
-                                    : ''}
+                                {hapusItem.check_sheet ?? hapusItem.divisi}
+                                {' · '}
+                                {hapusItem.label} akan dihapus dari daftar.
                                 {hapusItem.label} akan dihapus dari daftar.
                                 Data check sheet aslinya tidak ikut terhapus,
                                 dan Admin bisa mengirim ulang.

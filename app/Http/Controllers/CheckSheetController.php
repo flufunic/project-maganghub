@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CheckSheet;
+use App\Models\CheckSheetItem;
 use App\Models\Divisi;
 use App\Models\Line;
 use Carbon\Carbon;
@@ -86,8 +87,10 @@ class CheckSheetController extends Controller
             ->get();
 
         // ---------- 2. TARGET ISI ----------
-        // Sekarang SEMUA check sheet milik 1 line, jadi target per hari
-        // = jumlah item di check sheet itu (x 1 line).
+        // Semua check sheet milik 1 line. Target dipisah per frekuensi:
+        //   harian   = item x jumlah hari
+        //   mingguan = item x jumlah blok minggu (7 hari) yang sudah berjalan
+        //   bulanan  = item x 1 per bulan
         // Fallback (data lama yang line_id-nya kosong): x jumlah line divisi.
         $jumlahLineDivisi = DB::table('lines')
             ->selectRaw('divisi_id, COUNT(*) as jumlah')
@@ -101,18 +104,27 @@ class CheckSheetController extends Controller
             })
             ->whereNull('s.deleted_at')
             ->whereIn('d.nama_divisi', $divisiList)
-            ->selectRaw('s.id, s.divisi_id, s.line_id, d.nama_divisi as divisi, COUNT(i.id) as jumlah_item')
+            ->selectRaw("
+                s.id, s.divisi_id, s.line_id, d.nama_divisi as divisi,
+                COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND COALESCE(i.frekuensi,'daily') = 'daily' THEN 1 ELSE 0 END), 0) as jumlah_harian,
+                COALESCE(SUM(CASE WHEN i.frekuensi = 'weekly'  THEN 1 ELSE 0 END), 0) as jumlah_mingguan,
+                COALESCE(SUM(CASE WHEN i.frekuensi = 'monthly' THEN 1 ELSE 0 END), 0) as jumlah_bulanan
+            ")
             ->groupBy('s.id', 's.divisi_id', 's.line_id', 'd.nama_divisi')
             ->get();
 
-        $targetPerHari = array_fill_keys($divisiList, 0);
+        $targetHarian   = array_fill_keys($divisiList, 0);
+        $targetMingguan = array_fill_keys($divisiList, 0);
+        $targetBulanan  = array_fill_keys($divisiList, 0);
 
         foreach ($sheets as $sheet) {
             $line = $sheet->line_id
                 ? 1
                 : max(1, (int) ($jumlahLineDivisi[$sheet->divisi_id] ?? 1));
 
-            $targetPerHari[$sheet->divisi] += (int) $sheet->jumlah_item * $line;
+            $targetHarian[$sheet->divisi]   += (int) $sheet->jumlah_harian   * $line;
+            $targetMingguan[$sheet->divisi] += (int) $sheet->jumlah_mingguan * $line;
+            $targetBulanan[$sheet->divisi]  += (int) $sheet->jumlah_bulanan  * $line;
         }
 
         // ---------- SUSUN 12 BULAN ----------
@@ -163,7 +175,9 @@ class CheckSheetController extends Controller
             }
 
             foreach ($divisiList as $divisi) {
-                $target = $targetPerHari[$divisi] * $hari;
+                $target = $targetHarian[$divisi] * $hari
+                    + $targetMingguan[$divisi] * (int) ceil($hari / 7)
+                    + $targetBulanan[$divisi] * ($hari > 0 ? 1 : 0);
 
                 if ($target > 0) {
                     $persen = min(100, round($bulanData['centang'][$divisi] / $target * 100, 1));
@@ -322,7 +336,7 @@ class CheckSheetController extends Controller
         }
 
         $checkSheet = $mesinId
-            ? CheckSheet::with('divisi')
+            ? CheckSheet::with(['divisi', 'items:id,check_sheet_id,shift'])
                 ->where('line_id', $line->id)
                 ->where('id', $mesinId)
                 ->first()
@@ -333,7 +347,7 @@ class CheckSheetController extends Controller
             'checkSheet'  => $checkSheet,
             'checkSheets' => $checkSheet
                 ? []
-                : CheckSheet::with('divisi')
+                : CheckSheet::with(['divisi', 'items:id,check_sheet_id,shift'])
                     ->where('line_id', $line->id)
                     ->orderBy('id')
                     ->get(),
@@ -534,7 +548,7 @@ class CheckSheetController extends Controller
      * ke line lain di divisi yang sama. Check sheet yang namanya sudah ada
      * di line tujuan dilewati (tidak dobel).
      *
-     * Yang disalin: check sheet + inspection point.
+     * Yang disalin: check sheet + inspection point (termasuk frekuensi).
      * Tidak disalin: data centang, abnormality, pelumasan, monitoring.
      */
     public function salinLine(Request $request)
@@ -588,7 +602,7 @@ class CheckSheetController extends Controller
 
                     foreach ($sheet->items as $item) {
                         $baru->items()->create($item->only([
-                            'no', 'shift', 'inspection_point', 'condition', 'method',
+                            'no', 'shift', 'inspection_point', 'condition', 'method', 'frekuensi',
                         ]));
                     }
 
@@ -730,7 +744,13 @@ class CheckSheetController extends Controller
             'condition' => ['nullable', 'string'],
             'method' => ['nullable', 'string'],
             'shift' => ['required', 'in:A,B'],
+            'frekuensi' => ['nullable', 'in:daily,weekly,monthly'],
         ]);
+
+        // KWH (pakai_actual) selalu harian karena selisih dihitung per hari
+        $validated['frekuensi'] = $checkSheet->pakai_actual
+            ? 'daily'
+            : ($validated['frekuensi'] ?? 'daily');
 
         $validated['no'] = $this->nomorBerikutnya($checkSheet, $validated['shift']);
 
@@ -753,7 +773,12 @@ class CheckSheetController extends Controller
             'condition' => ['nullable', 'string'],
             'method' => ['nullable', 'string'],
             'shift' => ['required', 'in:A,B'],
+            'frekuensi' => ['nullable', 'in:daily,weekly,monthly'],
         ]);
+
+        $validated['frekuensi'] = $checkSheet->pakai_actual
+            ? 'daily'
+            : ($validated['frekuensi'] ?? 'daily');
 
         $checkSheetItem = $checkSheet->items()
             ->where('id', $item)
@@ -787,6 +812,68 @@ class CheckSheetController extends Controller
     // CHECKLIST (per line)
     // =====================================================
 
+    /** Tanggal asli hanya untuk check sheet biasa (bukan KWH / Plan-Act) */
+    private function pakaiTanggalAsli(CheckSheet $checkSheet): bool
+    {
+        return ! $checkSheet->pakai_actual && ! $checkSheet->pakai_plan_act;
+    }
+
+    /** Baris checklist milik 1 blok (prioritas yang sudah dicentang) */
+    private function barisBlok(CheckSheetItem $item, ?int $lineId, string $mulai, string $akhir)
+    {
+        return $item->checklists()
+            ->when(
+                $lineId,
+                fn ($q) => $q->where('line_id', $lineId),
+                fn ($q) => $q->whereNull('line_id')
+            )
+            ->whereBetween('tanggal', [$mulai, $akhir])
+            ->orderByDesc('status')
+            ->orderBy('tanggal')
+            ->first();
+    }
+
+    /**
+     * Centang item (dipakai saat abnormality dibuat / diubah jadi Closed).
+     * Item mingguan/bulanan: kalau blok sudah tercentang, tidak diubah.
+     */
+    private function centangItem(CheckSheet $checkSheet, CheckSheetItem $item, ?int $lineId, $tanggal): void
+    {
+        $frek = $item->frekuensi ?: 'daily';
+
+        if ($this->pakaiTanggalAsli($checkSheet) && $frek !== 'daily') {
+            [$mulai, $akhir] = CheckSheetItem::rentangBlok($frek, $tanggal);
+
+            $baris = $this->barisBlok($item, $lineId, $mulai, $akhir);
+
+            if ($baris && $baris->status) {
+                return;
+            }
+
+            $tgl = Carbon::parse($tanggal)->toDateString();
+
+            if ($baris) {
+                $baris->update(['tanggal' => $tgl, 'status' => true]);
+            } else {
+                $item->checklists()->create([
+                    'line_id' => $lineId,
+                    'tanggal' => $tgl,
+                    'status'  => true,
+                ]);
+            }
+
+            return;
+        }
+
+        $item->checklists()->updateOrCreate(
+            [
+                'line_id' => $lineId,
+                'tanggal' => CheckSheetItem::anchorTanggal($frek, $tanggal),
+            ],
+            ['status' => true]
+        );
+    }
+
     public function storeChecklist(Request $request, CheckSheet $checkSheet)
     {
         $validated = $request->validate([
@@ -815,10 +902,41 @@ class CheckSheetController extends Controller
             $values[$kolom === 'plan' ? 'catatan_plan' : 'catatan'] = $validated['catatan'] ?? null;
         }
 
+        $frek = $item->frekuensi ?? 'daily';
+
+        // ---------- Mingguan / bulanan: simpan TANGGAL ASLI yang diklik ----------
+        // 1 blok = 1 baris. Klik tanggal lain di blok yang sama = memindahkan centang.
+        if ($kolom === 'status' && $frek !== 'daily' && $this->pakaiTanggalAsli($checkSheet)) {
+            [$mulai, $akhir] = CheckSheetItem::rentangBlok($frek, $validated['tanggal']);
+
+            $diminta   = Carbon::parse($validated['tanggal'])->toDateString();
+            $baris     = $this->barisBlok($item, $line?->id, $mulai, $akhir);
+            $dicentang = filter_var($values['status'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+            // dicentang -> tanggal yang diklik
+            // dibatalkan / hanya catatan -> tanggal baris yang sudah ada (atau awal blok)
+            $tanggal = $dicentang
+                ? $diminta
+                : ($baris ? Carbon::parse($baris->tanggal)->toDateString() : $mulai);
+
+            if ($baris) {
+                $baris->update(['tanggal' => $tanggal] + $values);
+            } else {
+                $item->checklists()->create(
+                    ['line_id' => $line?->id, 'tanggal' => $tanggal] + $values
+                );
+            }
+
+            return back();
+        }
+
+        // ---------- Harian, KWH, Plan/Act: seperti semula ----------
+        $tanggal = CheckSheetItem::anchorTanggal($item->frekuensi, $validated['tanggal']);
+
         $item->checklists()->updateOrCreate(
             [
                 'line_id' => $line?->id,
-                'tanggal' => $validated['tanggal'],
+                'tanggal' => $tanggal,
             ],
             $values
         );
@@ -923,10 +1041,14 @@ class CheckSheetController extends Controller
         $kolom = $validated['kolom'];
         $line  = $this->lineUntuk($checkSheet, $validated['line_id'] ?? null);
 
-        $awal  = Carbon::create((int) $validated['tahun'], (int) $validated['bulan'], 1)->startOfDay();
+        $tahunInt = (int) $validated['tahun'];
+        $bulanInt = (int) $validated['bulan'];
+
+        $awal  = Carbon::create($tahunInt, $bulanInt, 1)->startOfDay();
         $akhir = $awal->copy()->endOfMonth()->startOfDay();
         $batas = now()->startOfDay();
 
+        // hari kerja (Senin-Jumat) yang sudah lewat / hari ini -> untuk item HARIAN
         $tanggalList = [];
 
         for ($d = $awal->copy(); $d->lte($akhir); $d->addDay()) {
@@ -941,31 +1063,74 @@ class CheckSheetController extends Controller
             $tanggalList[] = $d->toDateString();
         }
 
-        if (empty($tanggalList)) {
-            return back()->with('success', 'Tidak ada hari kerja yang bisa dicentang pada periode ini.');
-        }
-
         $items = $checkSheet->items()
             ->whereIn('id', $validated['item_ids'])
             ->get();
 
+        $tanggalAsli = $kolom === 'status' && $this->pakaiTanggalAsli($checkSheet);
+
         $jumlah = 0;
 
-        DB::transaction(function () use ($items, $line, $kolom, $tanggalList, &$jumlah) {
+        DB::transaction(function () use ($items, $line, $kolom, $tanggalList, $tahunInt, $bulanInt, $batas, $tanggalAsli, &$jumlah) {
             foreach ($items as $item) {
+                $frek = $item->frekuensi ?? 'daily';
+
+                // ---- mingguan / bulanan (tanggal asli): cek per BLOK ----
+                if ($tanggalAsli && $frek !== 'daily') {
+                    foreach (CheckSheetItem::daftarAnchor($frek, $tahunInt, $bulanInt) as $anchor) {
+                        if (Carbon::parse($anchor)->gt($batas)) {
+                            continue;
+                        }
+
+                        [$mulai, $akhirBlok] = CheckSheetItem::rentangBlok($frek, $anchor);
+
+                        $baris = $this->barisBlok($item, $line?->id, $mulai, $akhirBlok);
+
+                        if ($baris && $baris->status) {
+                            continue; // blok ini sudah tercentang di tanggal mana pun
+                        }
+
+                        if ($baris) {
+                            $baris->update(['status' => true]);
+                        } else {
+                            $item->checklists()->create([
+                                'line_id' => $line?->id,
+                                'tanggal' => $anchor,
+                                'status'  => true,
+                            ]);
+                        }
+
+                        $jumlah++;
+                    }
+
+                    continue;
+                }
+
+                // ---- harian / KWH / Plan-Act: seperti semula ----
+                $targetTanggal = $frek === 'daily'
+                    ? $tanggalList
+                    : array_values(array_filter(
+                        CheckSheetItem::daftarAnchor($item->frekuensi, $tahunInt, $bulanInt),
+                        fn ($a) => Carbon::parse($a)->lte($batas)
+                    ));
+
+                if (empty($targetTanggal)) {
+                    continue;
+                }
+
                 $sudah = $item->checklists()
                     ->when(
                         $line,
                         fn ($q) => $q->where('line_id', $line->id),
                         fn ($q) => $q->whereNull('line_id')
                     )
-                    ->whereIn('tanggal', $tanggalList)
+                    ->whereIn('tanggal', $targetTanggal)
                     ->where($kolom, true)
                     ->pluck('tanggal')
                     ->map(fn ($t) => substr((string) $t, 0, 10))
                     ->all();
 
-                foreach (array_diff($tanggalList, $sudah) as $tgl) {
+                foreach (array_diff($targetTanggal, $sudah) as $tgl) {
                     $item->checklists()->updateOrCreate(
                         ['line_id' => $line?->id, 'tanggal' => $tgl],
                         [$kolom => true]
@@ -976,15 +1141,19 @@ class CheckSheetController extends Controller
             }
         });
 
+        if ($jumlah === 0) {
+            return back()->with('success', 'Tidak ada kotak baru yang perlu dicentang pada periode ini.');
+        }
+
         return back()->with(
             'success',
-            "Berhasil mencentang {$jumlah} kotak ({$items->count()} item, "
-            . count($tanggalList) . ' hari kerja, Sabtu & Minggu dilewati).'
+            "Berhasil mencentang {$jumlah} kotak ({$items->count()} item). "
+            . 'Item harian: hari kerja saja. Mingguan/bulanan: 1 centang per blok (diletakkan di awal blok jika belum ada).'
         );
     }
 
     // =====================================================
-    // NILAI ACTUAL / CATATAN (khusus KWH)
+    // NILAI ACTUAL / CATATAN (khusus KWH, selalu harian)
     // =====================================================
 
     public function storeNilai(Request $request, CheckSheet $checkSheet)
@@ -1077,10 +1246,7 @@ class CheckSheetController extends Controller
             // Centang hanya kalau abnormality langsung dibuat dengan status Closed.
             if ($item && ! $checkSheet->pakai_actual
                 && in_array(strtolower(trim($validated['status'])), CheckSheetAbnormality::STATUS_SELESAI, true)) {
-                $item->checklists()->updateOrCreate(
-                    ['line_id' => $line?->id, 'tanggal' => $validated['tanggal']],
-                    ['status' => true]
-                );
+                $this->centangItem($checkSheet, $item, $line?->id, $validated['tanggal']);
             }
         });
 
@@ -1108,15 +1274,16 @@ class CheckSheetController extends Controller
         unset($validated['preventif_mesin_ids']);
 
         $checkSheetAbnormality->update($validated);
+
         if ($checkSheetAbnormality->check_sheet_item_id
             && ! $checkSheet->pakai_actual
-            && in_array(strtolower(trim($validated['status'])), CheckSheetAbnormality::STATUS_SELESAI, true)) {
-            $checkSheetAbnormality->item?->checklists()->updateOrCreate(
-                [
-                    'line_id' => $checkSheetAbnormality->line_id,
-                    'tanggal' => $checkSheetAbnormality->tanggal->toDateString(),
-                ],
-                ['status' => true]
+            && in_array(strtolower(trim($validated['status'])), CheckSheetAbnormality::STATUS_SELESAI, true)
+            && $checkSheetAbnormality->item) {
+            $this->centangItem(
+                $checkSheet,
+                $checkSheetAbnormality->item,
+                $checkSheetAbnormality->line_id,
+                $checkSheetAbnormality->tanggal
             );
         }
 
@@ -1170,10 +1337,18 @@ class CheckSheetController extends Controller
         $bulan = (int) ($request->bulan ?: now()->month);
         $tahun = (int) ($request->tahun ?: now()->year);
 
+        // shift: A | B | ALL (default semua shift jadi satu)
+        $shift = strtoupper((string) $request->query('shift', 'ALL'));
+
+        if (! in_array($shift, ['A', 'B'], true)) {
+            $shift = 'ALL';
+        }
+
         $line = $this->lineUntuk($checkSheet, $request->integer('line_id') ?: null);
 
         $namaFile = 'check-sheet-' . $checkSheet->id
             . ($line ? '-' . Str::slug($line->nama_line) : '')
+            . ($shift !== 'ALL' ? '-shift-' . strtolower($shift) : '')
             . '-' . $bulan . '-' . $tahun . '.xlsx';
 
         return Excel::download(
@@ -1181,7 +1356,8 @@ class CheckSheetController extends Controller
                 $checkSheet->id,
                 $bulan,
                 $tahun,
-                $line?->id
+                $line?->id,
+                $shift
             ),
             $namaFile
         );

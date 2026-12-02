@@ -15,6 +15,7 @@ use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
 use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class CheckSheetExport implements FromArray, WithEvents, WithTitle
 {
@@ -23,11 +24,17 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
     protected $tahun;
     protected ?int $lineId;
 
+    // Pilihan shift yang diexport: 'all' | 'A' | 'B'
+    protected string $shiftPilihan = 'all';
+    protected array $shiftList = ['A', 'B'];
+
     // Mode KWH    : tiap tanggal = 3 kolom (Act, Sel, Catatan).
     // Mode Plan/Act: tiap tanggal = 2 kolom (Plan, Act).
-    // Mode biasa  : tiap tanggal = 1 kolom (centang).
+    // Mode biasa  : tiap tanggal = 1 kolom (centang), dibagi
+    //               Daily check / Weekly check / Monthly check.
     protected bool $pakaiActual = false;
     protected bool $pakaiPlanAct = false;
+    protected bool $modeBiasa = false;
     protected bool $pakaiPelumasan = false;
     protected bool $pakaiMonitoring = false;
     protected bool $pakaiBbm = false;
@@ -38,44 +45,43 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
     protected int $lastColumnNumber;
     protected string $lastColumn;
 
-    protected int $shiftATitleRow = 0;
-    protected int $shiftAHeaderRow = 0;
-    protected int $shiftAStartRow = 0;
-    protected int $shiftAEndRow = 0;
-
-    protected int $shiftBTitleRow = 0;
-    protected int $shiftBHeaderRow = 0;
-    protected int $shiftBStartRow = 0;
-    protected int $shiftBEndRow = 0;
+    /**
+     * Posisi baris tiap shift.
+     * [
+     *   'A' => [
+     *      'title' => .., 'header' => .., 'start' => .., 'end' => ..,
+     *      // khusus mode biasa:
+     *      'dailyStart','dailyEnd',
+     *      'weeklyLabel','weeklyStart','weeklyEnd',
+     *      'monthlyLabel','monthlyStart','monthlyEnd',
+     *   ],
+     *   'B' => [...],
+     * ]
+     */
+    protected array $blok = [];
 
     // Bagian "CATATAN CHECKLIST" (mode Plan/Act & mode biasa).
-    // Kalau tidak ada catatan sama sekali, semuanya tetap 0 dan bagian ini tidak dibuat.
     protected int $catatanTitleRow = 0;
     protected int $catatanHeaderRow = 0;
     protected int $catatanStartRow = 0;
     protected int $catatanEndRow = 0;
 
-    // Bagian "PELUMASAN" (hanya kalau check sheet memakai opsi pelumasan).
-    // Header 2 baris: $lubHeaderRow (judul kolom) + $lubHeaderRow + 1 (Day/Week/Month/Year).
+    // Bagian "PELUMASAN"
     protected int $lubTitleRow = 0;
     protected int $lubHeaderRow = 0;
     protected int $lubStartRow = 0;
     protected int $lubEndRow = 0;
-
-    // Baris data pelumasan (dipakai lagi saat styling untuk tinggi baris)
     protected array $lubData = [];
 
-    // Bagian "MONITORING RUNNING HOURS" (opsi Monitoring)
+    // Bagian "MONITORING RUNNING HOURS"
     protected int $monTitleRow = 0;
     protected int $monHeaderRow = 0;
     protected int $monStartRow = 0;
     protected int $monEndRow = 0;
     protected array $monItems = [];
-
-    // Foto monitoring: [koordinat sel, path file, lebar segmen]
     protected array $monFotos = [];
 
-    // Bagian "KONSUMSI BAHAN BAKAR" (opsi Monitoring + BBM)
+    // Bagian "KONSUMSI BAHAN BAKAR"
     protected int $bbmTitleRow = 0;
     protected int $bbmHeaderRow = 0;
     protected int $bbmStartRow = 0;
@@ -88,29 +94,34 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
     protected int $abnormalityStartRow = 0;
     protected int $abnormalityEndRow = 0;
 
-    // Data abnormality (dipakai lagi saat styling untuk tinggi baris)
     protected $abnormalities;
 
-    // Sel Selisih yang perlu diberi warna merah (diisi saat array() dibuat)
+    // Sel Selisih yang perlu diberi warna merah
     protected array $redCells = [];
 
     // Catatan checklist yang terkumpul saat baris item dibuat
-    // [ ['hari','shift','no','item','kolom','catatan','sub'], ... ]
     protected array $catatanList = [];
-
-    // Hasil urut $catatanList (dipakai lagi saat styling)
     protected array $catatanSorted = [];
 
-    // Sel centang yang diberi komentar Excel (segitiga merah di pojok sel)
-    // [ ['cell' => 'F12', 'text' => '...'], ... ]
+    // Sel centang yang diberi komentar Excel
     protected array $noteCells = [];
 
-    public function __construct($checkSheetId, $bulan, $tahun, $lineId = null)
+    public function __construct($checkSheetId, $bulan, $tahun, $lineId = null, $shift = 'all')
     {
         $this->checkSheetId = $checkSheetId;
         $this->bulan = (int) $bulan;
         $this->tahun = (int) $tahun;
         $this->lineId = $lineId ? (int) $lineId : null;
+
+        $shift = strtoupper(trim((string) $shift));
+
+        if (in_array($shift, ['A', 'B'], true)) {
+            $this->shiftPilihan = $shift;
+            $this->shiftList = [$shift];
+        } else {
+            $this->shiftPilihan = 'all';
+            $this->shiftList = ['A', 'B'];
+        }
 
         $this->pakaiActual = (bool) CheckSheet::whereKey($checkSheetId)
             ->value('pakai_actual');
@@ -137,6 +148,9 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
         $this->adaSubHeader = $this->pakaiActual || $this->pakaiPlanAct;
 
+        // check sheet biasa -> Daily / Weekly / Monthly
+        $this->modeBiasa = ! $this->pakaiActual && ! $this->pakaiPlanAct;
+
         $jumlahHari = cal_days_in_month(
             CAL_GREGORIAN,
             $this->bulan,
@@ -151,12 +165,18 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         );
     }
 
-    /**
-     * Nama sheet (dipakai saat digabung dengan sheet Monitoring).
-     */
     public function title(): string
     {
         return 'Check Sheet';
+    }
+
+    /**
+     * Jumlah baris header tabel shift.
+     * KWH / Plan-Act / mode biasa = 2 baris, lainnya 1.
+     */
+    private function headerSpan(): int
+    {
+        return ($this->adaSubHeader || $this->modeBiasa) ? 2 : 1;
     }
 
     /**
@@ -168,19 +188,11 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return 4 + (($hari - 1) * $this->perTanggal) + 1 + $sub;
     }
 
-    /**
-     * Kolom paling kanan untuk sel yang di-merge pada bagian judul / catatan.
-     * Dibatasi sampai kolom ke-22 supaya tetap terlihat di layar pertama
-     * (di mode lebar tabel bisa 90+ kolom).
-     */
     private function mergeAkhirColumn(): string
     {
         return $this->columnLetter(min($this->lastColumnNumber, 22));
     }
 
-    /**
-     * Lebar rata-rata satu kolom tanggal (sesuai pengaturan lebar kolom di bawah).
-     */
     private function rataLebarKolomTanggal(): float
     {
         if ($this->pakaiActual) {
@@ -190,13 +202,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return $this->pakaiPlanAct ? 5.5 : 4.2;
     }
 
-    /**
-     * Bagi kolom $mulai..$akhir ke beberapa field sesuai bobot.
-     * Field terakhir selalu sampai $akhir, jadi tabel penuh sampai ujung
-     * (sama lebarnya dengan tabel Shift di atas).
-     *
-     * Hasil: [ 'kunci' => ['start' => 5, 'end' => 9, 'width' => 21.0], ... ]
-     */
     private function distribusiKolom(array $bobot, int $mulai, int $akhir): array
     {
         $total = $akhir - $mulai + 1;
@@ -214,7 +219,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 $end = $akhir;
             } else {
                 $span = max(1, (int) round($total * $b / $jumlahBobot));
-                // sisakan minimal 1 kolom untuk tiap field berikutnya
                 $end = min($cursor + $span - 1, $akhir - $sisa);
             }
 
@@ -230,13 +234,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return $hasil;
     }
 
-    /**
-     * Pembagian kolom untuk tabel pelumasan.
-     *
-     * Kolom A-D dipakai No, Sub Mesin, Jenis Pelumasan, Qty (lebarnya sudah tetap).
-     * Sisanya (Method, Tools, Time, Day, Week, Month, Year, PIC) dibagi rata sesuai
-     * bobot dari kolom E sampai kolom terakhir, jadi tabel penuh selebar tabel Shift.
-     */
     private function lubSegments(): array
     {
         return $this->distribusiKolom([
@@ -251,12 +248,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         ], 5, $this->lastColumnNumber);
     }
 
-    /**
-     * Pembagian kolom untuk tabel abnormality.
-     *
-     * No = A, Tanggal = B, Abnormality = C:D (merge),
-     * sisanya (Countermeasure, Status, PIC) dibagi di E sampai kolom terakhir.
-     */
     private function abnSegments(): array
     {
         return $this->distribusiKolom([
@@ -266,10 +257,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         ], 5, $this->lastColumnNumber);
     }
 
-    /**
-     * Baris tabel pelumasan (header maupun data).
-     * $nilai = [ 'no','sub_mesin','jenis','qty','method','tools','time','day','week','month','year','pic' ]
-     */
     private function makeLubRow(array $nilai): array
     {
         $row = $this->emptyRow();
@@ -286,10 +273,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return $row;
     }
 
-    /**
-     * Tabel Monitoring Running Hours: Week 1-5 sama lebar,
-     * dari kolom E sampai kolom terakhir (sama lebarnya dengan tabel Shift).
-     */
     private function monSegments(): array
     {
         return $this->distribusiKolom([
@@ -301,9 +284,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         ], 5, $this->lastColumnNumber);
     }
 
-    /**
-     * Tabel Konsumsi Bahan Bakar: keterangan, W1-W5, Total.
-     */
     private function bbmSegments(): array
     {
         return $this->distribusiKolom([
@@ -317,10 +297,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         ], 5, $this->lastColumnNumber);
     }
 
-    /**
-     * Baris tabel monitoring.
-     * $nilai = [ 'no','item','ket','w1'..'w5' ]
-     */
     private function makeMonRow(array $nilai): array
     {
         $row = $this->emptyRow();
@@ -336,10 +312,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return $row;
     }
 
-    /**
-     * Baris tabel konsumsi bahan bakar.
-     * $nilai = [ 'no','type','kap','solar','label','w1'..'w5','total' ]
-     */
     private function makeBbmRow(array $nilai): array
     {
         $row = $this->emptyRow();
@@ -356,10 +328,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return $row;
     }
 
-    /**
-     * Baris tabel abnormality (header maupun data).
-     * $nilai = [ 'no','tanggal','abnormality','countermeasure','status','pic' ]
-     */
     private function makeAbnRow(array $nilai): array
     {
         $row = $this->emptyRow();
@@ -388,12 +356,11 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         $this->monItems = [];
         $this->monFotos = [];
         $this->bbmItems = [];
+        $this->blok = [];
 
-        // Rentang tanggal bulan yang diexport
         $awalBulan = Carbon::create($this->tahun, $this->bulan, 1)->startOfMonth();
         $akhirBulan = $awalBulan->copy()->endOfMonth();
 
-        // data monitoring / BBM hanya untuk bulan & tahun yang diexport
         $filterBulan = fn ($query) => $query
             ->where('bulan', $this->bulan)
             ->where('tahun', $this->tahun);
@@ -405,7 +372,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 $query->orderBy('shift')->orderBy('no')->orderBy('id');
             },
 
-            // centang / nilai HANYA milik line / mesin yang diexport
             'items.checklists' => function ($query) {
                 $query
                     ->where('line_id', $this->lineId)
@@ -414,7 +380,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     ->orderBy('tanggal');
             },
 
-            // abnormality HANYA milik line / mesin yang diexport, bulan & tahun yang dipilih
             'abnormalities' => function ($query) use ($awalBulan, $akhirBulan) {
                 $query
                     ->where('line_id', $this->lineId)
@@ -426,12 +391,10 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     ->orderBy('id');
             },
 
-            // pelumasan dipakai bersama semua line (jadwal statis)
             'lubrications' => function ($query) {
                 $query->orderBy('no')->orderBy('id');
             },
 
-            // monitoring running hours + konsumsi bahan bakar
             'monitoringItems' => fn ($query) => $query->orderBy('no')->orderBy('id'),
             'monitoringItems.weeks' => $filterBulan,
             'bbmItems' => fn ($query) => $query->orderBy('no')->orderBy('id'),
@@ -443,17 +406,14 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
         $items = collect($checkSheet->items ?? []);
 
-        $itemsShiftA = $items
-            ->where('shift', 'A')
-            ->values();
+        $itemsPerShift = [];
 
-        $itemsShiftB = $items
-            ->where('shift', 'B')
-            ->values();
+        foreach ($this->shiftList as $s) {
+            $itemsPerShift[$s] = $items->where('shift', $s)->values();
+        }
 
         $abnormalities = $checkSheet->abnormalities ?? collect();
 
-        // simpan supaya bisa dipakai lagi di registerEvents()
         $this->abnormalities = $abnormalities;
 
         $jumlahHari = cal_days_in_month(
@@ -494,85 +454,54 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
             'Nomor Dokumen: ' . ($checkSheet->nomor_dokumen ?? '')
             . '     |     Divisi: ' . ($checkSheet->divisi->nama_divisi ?? '')
             . ($line ? '     |     Mesin/Line: ' . $line->nama_line : '')
+            . ($this->shiftPilihan !== 'all' ? '     |     Shift: ' . $this->shiftPilihan : '')
             . '     |     Bulan: ' . $namaBulan,
         ]);
 
         /*
         |--------------------------------------------------------------------------
-        | SHIFT A
+        | SHIFT (A, B, atau keduanya)
         |--------------------------------------------------------------------------
         */
 
-        $this->shiftATitleRow = count($rows) + 1;
+        foreach ($this->shiftList as $idx => $s) {
+            if ($idx > 0) {
+                $rows[] = $this->emptyRow(); // jarak antar shift
+            }
 
-        $rows[] = $this->makeRow([
-            'SHIFT A',
-        ]);
+            $this->blok[$s] = ['title' => count($rows) + 1];
 
-        $this->shiftAHeaderRow = count($rows) + 1;
+            $rows[] = $this->makeRow([
+                'SHIFT ' . $s,
+            ]);
 
-        $rows[] = $this->makeMainHeader($jumlahHari);
+            $this->blok[$s]['header'] = count($rows) + 1;
 
-        if ($this->adaSubHeader) {
-            $rows[] = $this->makeSubHeader($jumlahHari);
+            $rows[] = $this->makeMainHeader($jumlahHari);
+
+            if ($this->headerSpan() === 2) {
+                $rows[] = $this->makeSubHeader($jumlahHari);
+            }
+
+            if ($this->modeBiasa) {
+                $this->susunBlokBiasa($rows, $s, $itemsPerShift[$s], $jumlahHari);
+            } else {
+                $this->blok[$s]['start'] = count($rows) + 1;
+
+                foreach ($itemsPerShift[$s] as $item) {
+                    $rows[] = $this->makeItemRow(
+                        $item,
+                        $jumlahHari,
+                        count($rows) + 1
+                    );
+                }
+
+                $this->blok[$s]['end'] = count($rows);
+            }
         }
-
-        $this->shiftAStartRow = count($rows) + 1;
-
-        foreach ($itemsShiftA as $item) {
-            $rows[] = $this->makeItemRow(
-                $item,
-                $jumlahHari,
-                count($rows) + 1
-            );
-        }
-
-        $this->shiftAEndRow = count($rows);
 
         /*
-        |--------------------------------------------------------------------------
         | JARAK
-        |--------------------------------------------------------------------------
-        */
-
-        $rows[] = $this->emptyRow();
-
-        /*
-        |--------------------------------------------------------------------------
-        | SHIFT B
-        |--------------------------------------------------------------------------
-        */
-
-        $this->shiftBTitleRow = count($rows) + 1;
-
-        $rows[] = $this->makeRow([
-            'SHIFT B',
-        ]);
-
-        $this->shiftBHeaderRow = count($rows) + 1;
-
-        $rows[] = $this->makeMainHeader($jumlahHari);
-
-        if ($this->adaSubHeader) {
-            $rows[] = $this->makeSubHeader($jumlahHari);
-        }
-
-        $this->shiftBStartRow = count($rows) + 1;
-
-        foreach ($itemsShiftB as $item) {
-            $rows[] = $this->makeItemRow(
-                $item,
-                $jumlahHari,
-                count($rows) + 1
-            );
-        }
-
-        $this->shiftBEndRow = count($rows);
-
-        /*
-        |--------------------------------------------------------------------------
-        | JARAK
-        |--------------------------------------------------------------------------
         */
 
         $rows[] = $this->emptyRow();
@@ -580,7 +509,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         /*
         |--------------------------------------------------------------------------
         | CATATAN CHECKLIST (mode Plan/Act & mode biasa)
-        | Mode KWH tidak dipakai karena sudah punya kolom Catatan sendiri.
         |--------------------------------------------------------------------------
         */
 
@@ -625,16 +553,12 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
             $this->catatanEndRow = count($rows);
 
-            /*
-            | JARAK
-            */
-
             $rows[] = $this->emptyRow();
         }
 
         /*
         |--------------------------------------------------------------------------
-        | MONITORING RUNNING HOURS (hanya kalau opsi Monitoring dicentang)
+        | MONITORING RUNNING HOURS
         |--------------------------------------------------------------------------
         */
 
@@ -705,16 +629,12 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
             $this->monEndRow = count($rows);
 
-            /*
-            | JARAK
-            */
-
             $rows[] = $this->emptyRow();
         }
 
         /*
         |--------------------------------------------------------------------------
-        | KONSUMSI BAHAN BAKAR (hanya kalau Monitoring + BBM dicentang)
+        | KONSUMSI BAHAN BAKAR
         |--------------------------------------------------------------------------
         */
 
@@ -723,8 +643,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 ->values()
                 ->all();
 
-            // Generator     : Solar (L/jam)   x Running Hours
-            // Pompa Hydrant : Solar (L/menit) x Running Hours x 60
             $satuanSolar = $this->bbmKali60 ? 'L/menit' : 'L/jam';
 
             $this->bbmTitleRow = count($rows) + 1;
@@ -752,7 +670,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
             $this->bbmStartRow = count($rows) + 1;
 
             foreach ($this->bbmItems as $item) {
-                // sumber hitungan yang sama dengan tampilan web
                 $ring = $item->ringkasan;
 
                 $barisRh = [
@@ -789,16 +706,12 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     : 'Rumus: Konsumsi Solar (L) = Solar (L/jam) x Running Hours (jam)',
             ]);
 
-            /*
-            | JARAK
-            */
-
             $rows[] = $this->emptyRow();
         }
 
         /*
         |--------------------------------------------------------------------------
-        | PELUMASAN (hanya kalau opsi "Pakai tabel Pelumasan" dicentang)
+        | PELUMASAN
         |--------------------------------------------------------------------------
         */
 
@@ -813,7 +726,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 'PELUMASAN',
             ]);
 
-            // header baris 1
             $this->lubHeaderRow = count($rows) + 1;
 
             $rows[] = $this->makeLubRow([
@@ -828,7 +740,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 'pic'       => 'PIC',
             ]);
 
-            // header baris 2 (Day / Week / Month / Year)
             $rows[] = $this->makeLubRow([
                 'day'   => 'Day',
                 'week'  => 'Week',
@@ -857,16 +768,12 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
             $this->lubEndRow = count($rows);
 
-            /*
-            | JARAK
-            */
-
             $rows[] = $this->emptyRow();
         }
 
         /*
         |--------------------------------------------------------------------------
-        | ABNORMALITY (hanya bulan yang diexport)
+        | ABNORMALITY
         |--------------------------------------------------------------------------
         */
 
@@ -895,9 +802,69 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
     }
 
     /**
-     * Header tabel Shift A dan Shift B.
-     * Mode KWH / Plan-Act: angka tanggal ditaruh di kolom pertama,
-     * lalu di-merge selebar jumlah kolom per tanggal.
+     * MODE BIASA: susun 1 shift menjadi 3 bagian
+     *   Daily check   (item harian, langsung di bawah header)
+     *   Weekly check  (baris label + item mingguan)
+     *   Monthly check (baris label + item bulanan)
+     */
+    private function susunBlokBiasa(array &$rows, string $shift, $items, int $jumlahHari): void
+    {
+        $grup = ['daily' => [], 'weekly' => [], 'monthly' => []];
+
+        foreach ($items as $item) {
+            $f = $item->frekuensi ?: 'daily';
+
+            if (! isset($grup[$f])) {
+                $f = 'daily';
+            }
+
+            $grup[$f][] = $item;
+        }
+
+        $b = $this->blok[$shift];
+
+        foreach (['daily', 'weekly', 'monthly'] as $f) {
+            // Daily tidak butuh baris label: labelnya ada di header ("Daily check")
+            if ($f !== 'daily') {
+                $b[$f . 'Label'] = count($rows) + 1;
+
+                $rows[] = $this->makeRow([
+                    '', '', '', '',
+                    $f === 'weekly'
+                        ? 'Weekly check'
+                        : 'Monthly check',
+                ]);
+            }
+
+            $b[$f . 'Start'] = count($rows) + 1;
+
+            foreach ($grup[$f] as $item) {
+                $rows[] = $this->makeItemRowBiasa(
+                    $item,
+                    $f,
+                    $jumlahHari,
+                    count($rows) + 1
+                );
+            }
+
+            // bagian kosong tetap tampil 1 baris supaya format konsisten
+            if (empty($grup[$f])) {
+                $rows[] = $this->emptyRow();
+            }
+
+            $b[$f . 'End'] = count($rows);
+        }
+
+        $b['start'] = $b['dailyStart'];
+        $b['end'] = $b['monthlyEnd'];
+
+        $this->blok[$shift] = $b;
+    }
+
+    /**
+     * Header tabel Shift (baris pertama).
+     * Mode biasa : "Daily check" di atas kolom tanggal.
+     * Mode KWH / Plan-Act: angka tanggal ditaruh di kolom pertama.
      */
     private function makeMainHeader(int $jumlahHari): array
     {
@@ -907,6 +874,12 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
             'Condition',
             'Method',
         ];
+
+        if ($this->modeBiasa) {
+            $row[] = 'Daily check';
+
+            return $this->makeRow($row);
+        }
 
         for ($hari = 1; $hari <= $jumlahHari; $hari++) {
             $row[] = $hari;
@@ -921,15 +894,18 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
     /**
      * Baris header kedua:
-     * - KWH       : Act / Sel / Catatan per tanggal.
-     * - Plan/Act  : Plan / Act per tanggal.
+     * - Mode biasa : angka tanggal 1..akhir bulan.
+     * - KWH        : Act / Sel / Catatan per tanggal.
+     * - Plan/Act   : Plan / Act per tanggal.
      */
     private function makeSubHeader(int $jumlahHari): array
     {
         $row = ['', '', '', ''];
 
         for ($hari = 1; $hari <= $jumlahHari; $hari++) {
-            if ($this->pakaiActual) {
+            if ($this->modeBiasa) {
+                $row[] = $hari;
+            } elseif ($this->pakaiActual) {
                 $row[] = 'Act';
                 $row[] = 'Sel';
                 $row[] = 'Catatan';
@@ -942,10 +918,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return $this->makeRow($row);
     }
 
-    /**
-     * Actual terakhir (yang terisi) SEBELUM tanggal 1 bulan yang diexport,
-     * supaya selisih tanggal 1 menyambung ke bulan lalu.
-     */
     private function actualSebelumBulan($item): ?float
     {
         $awalBulan = Carbon::create($this->tahun, $this->bulan, 1)->toDateString();
@@ -960,15 +932,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return $nilai !== null ? (float) $nilai : null;
     }
 
-    /**
-     * Hitung Actual / Selisih / Catatan tiap tanggal untuk satu item.
-     * Aturan sama dengan di halaman web:
-     * - Actual  : input manual (tersimpan di DB).
-     * - Selisih : otomatis = actual hari ini - actual terakhir sebelumnya.
-     * - Tanggal 1 menyambung ke actual terakhir bulan lalu.
-     * - Hari dengan actual kosong dilewati; selisih berikutnya dihitung
-     *   dari actual terakhir yang terisi.
-     */
     private function hitungNilai($item, int $jumlahHari): array
     {
         $hasil = [];
@@ -1004,14 +967,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return $hasil;
     }
 
-    /**
-     * Simpan satu catatan checklist:
-     * - masuk ke daftar "CATATAN CHECKLIST" di bagian bawah sheet
-     * - sel centangnya diberi komentar Excel (segitiga merah)
-     *
-     * $kolom : 'Plan', 'Act', atau 'Checklist' (mode biasa)
-     * $sub   : 0 = kolom pertama tanggal itu, 1 = kolom kedua (Act di mode Plan/Act)
-     */
     private function catatNote(
         $item,
         int $hari,
@@ -1043,7 +998,44 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
     }
 
     /**
-     * Data inspection point.
+     * MODE BIASA: baris satu item.
+     * Centang ditaruh di kolom tanggal ASLI saat dicentang (harian, mingguan, bulanan).
+     * Data lama yang tersimpan di tanggal jangkar (1, 8, 15, ...) tetap tampil di tanggal itu.
+     */
+    private function makeItemRowBiasa($item, string $frek, int $jumlahHari, int $rowNumber): array
+    {
+        $row = [
+            $item->no,
+            $item->inspection_point,
+            $item->condition ?? '',
+            $item->method ?? '',
+        ];
+
+        // index checklist per tanggal (Y-m-d)
+        $map = [];
+
+        foreach ($item->checklists as $c) {
+            if ($c->tanggal) {
+                $map[Carbon::parse($c->tanggal)->toDateString()] = $c;
+            }
+        }
+
+        for ($hari = 1; $hari <= $jumlahHari; $hari++) {
+            $tgl = Carbon::create($this->tahun, $this->bulan, $hari)->toDateString();
+            $c = $map[$tgl] ?? null;
+
+            $row[] = ($c && (bool) $c->status) ? '✓' : '';
+
+            if ($c) {
+                $this->catatNote($item, $hari, 'Checklist', $c->catatan ?? null, $rowNumber, 0);
+            }
+        }
+
+        return $this->makeRow($row);
+    }
+
+    /**
+     * Data inspection point (mode KWH & Plan/Act).
      */
     private function makeItemRow($item, int $jumlahHari, int $rowNumber): array
     {
@@ -1078,48 +1070,15 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
         /*
          * MODE PLAN / ACT: dua kolom per tanggal
-         * catatan_plan = catatan kolom Plan, catatan = catatan kolom Act
-         */
-        if ($this->pakaiPlanAct) {
-            for ($hari = 1; $hari <= $jumlahHari; $hari++) {
-                $tanggal = Carbon::create(
-                    $this->tahun,
-                    $this->bulan,
-                    $hari
-                );
-
-                $c = $item->checklists->first(
-                    function ($checklist) use ($tanggal) {
-                        return $checklist->tanggal
-                            && Carbon::parse($checklist->tanggal)
-                                ->isSameDay($tanggal);
-                    }
-                );
-
-                $row[] = ($c && (bool) $c->plan) ? '✓' : '';
-                $row[] = ($c && (bool) $c->status) ? '✓' : '';
-
-                if ($c) {
-                    $this->catatNote($item, $hari, 'Plan', $c->catatan_plan ?? null, $rowNumber, 0);
-                    $this->catatNote($item, $hari, 'Act', $c->catatan ?? null, $rowNumber, 1);
-                }
-            }
-
-            return $this->makeRow($row);
-        }
-
-        /*
-         * MODE BIASA: centang
          */
         for ($hari = 1; $hari <= $jumlahHari; $hari++) {
-
             $tanggal = Carbon::create(
                 $this->tahun,
                 $this->bulan,
                 $hari
             );
 
-            $checklist = $item->checklists->first(
+            $c = $item->checklists->first(
                 function ($checklist) use ($tanggal) {
                     return $checklist->tanggal
                         && Carbon::parse($checklist->tanggal)
@@ -1127,23 +1086,18 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
             );
 
-            if ($checklist && (bool) $checklist->status) {
-                $row[] = '✓';
-            } else {
-                $row[] = '';
-            }
+            $row[] = ($c && (bool) $c->plan) ? '✓' : '';
+            $row[] = ($c && (bool) $c->status) ? '✓' : '';
 
-            if ($checklist) {
-                $this->catatNote($item, $hari, 'Checklist', $checklist->catatan ?? null, $rowNumber, 0);
+            if ($c) {
+                $this->catatNote($item, $hari, 'Plan', $c->catatan_plan ?? null, $rowNumber, 0);
+                $this->catatNote($item, $hari, 'Act', $c->catatan ?? null, $rowNumber, 1);
             }
         }
 
         return $this->makeRow($row);
     }
 
-    /**
-     * Header abnormality.
-     */
     private function makeAbnormalityHeader(): array
     {
         return $this->makeAbnRow([
@@ -1156,9 +1110,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         ]);
     }
 
-    /**
-     * Data abnormality.
-     */
     private function makeAbnormalityRow(
         int $no,
         $abnormality
@@ -1180,9 +1131,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         ]);
     }
 
-    /**
-     * Membuat row dengan jumlah kolom yang selalu sama.
-     */
     private function makeRow(array $values): array
     {
         $row = array_fill(
@@ -1226,51 +1174,40 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
                 $highestRow = $sheet->getHighestRow();
 
-                // jumlah baris header tabel (2 di mode KWH / Plan-Act, 1 di mode biasa)
-                $headerSpan = $this->adaSubHeader ? 2 : 1;
+                // jumlah baris header tabel (2 di mode KWH / Plan-Act / biasa)
+                $headerSpan = $this->headerSpan();
+
+                $jumlahHari = cal_days_in_month(
+                    CAL_GREGORIAN,
+                    $this->bulan,
+                    $this->tahun
+                );
 
                 /*
-                |--------------------------------------------------------------------------
                 | GRIDLINE
-                |--------------------------------------------------------------------------
                 */
 
                 $sheet->setShowGridlines(false);
 
                 /*
-                |--------------------------------------------------------------------------
                 | FONT
-                |--------------------------------------------------------------------------
                 */
 
                 $sheet->getStyle(
                     "A1:{$this->lastColumn}{$highestRow}"
                 )->getFont()->setName('Calibri');
 
-                // Judul rata tengah.
                 $alignJudul = Alignment::HORIZONTAL_CENTER;
-
-                // Judul di-merge selebar seluruh tabel (A sampai kolom terakhir)
-                // supaya tepat berada di tengah-tengah tabel.
                 $judulAkhir = $this->lastColumn;
 
                 /*
-                |--------------------------------------------------------------------------
                 | TITLE
-                |--------------------------------------------------------------------------
                 */
 
-                $sheet->mergeCells(
-                    "A1:{$judulAkhir}1"
-                );
+                $sheet->mergeCells("A1:{$judulAkhir}1");
+                $sheet->mergeCells("A2:{$judulAkhir}2");
 
-                $sheet->mergeCells(
-                    "A2:{$judulAkhir}2"
-                );
-
-                $sheet->getStyle(
-                    "A1:{$judulAkhir}1"
-                )->applyFromArray([
+                $sheet->getStyle("A1:{$judulAkhir}1")->applyFromArray([
                     'font' => [
                         'bold' => true,
                         'size' => $this->adaSubHeader ? 26 : 18,
@@ -1283,9 +1220,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     ],
                 ]);
 
-                $sheet->getStyle(
-                    "A2:{$judulAkhir}2"
-                )->applyFromArray([
+                $sheet->getStyle("A2:{$judulAkhir}2")->applyFromArray([
                     'font' => [
                         'bold' => true,
                         'size' => $this->adaSubHeader ? 15 : 11,
@@ -1302,9 +1237,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 $sheet->getRowDimension(2)->setRowHeight($this->adaSubHeader ? 28 : 22);
 
                 /*
-                |--------------------------------------------------------------------------
                 | DETAIL DOKUMEN
-                |--------------------------------------------------------------------------
                 */
 
                 $sheet->mergeCells("A3:{$judulAkhir}3");
@@ -1325,15 +1258,11 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 $sheet->getRowDimension(3)->setRowHeight($this->adaSubHeader ? 30 : 28);
 
                 /*
-                |--------------------------------------------------------------------------
                 | SHIFT TITLE
-                |--------------------------------------------------------------------------
                 */
 
-                foreach ([
-                    $this->shiftATitleRow,
-                    $this->shiftBTitleRow,
-                ] as $row) {
+                foreach ($this->blok as $b) {
+                    $row = $b['title'];
 
                     $sheet->mergeCells(
                         "A{$row}:{$this->lastColumn}{$row}"
@@ -1373,16 +1302,11 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
                 | HEADER SHIFT
-                |--------------------------------------------------------------------------
                 */
 
-                foreach ([
-                    $this->shiftAHeaderRow,
-                    $this->shiftBHeaderRow,
-                ] as $row) {
-
+                foreach ($this->blok as $b) {
+                    $row = $b['header'];
                     $rowEnd = $row + $headerSpan - 1;
 
                     $sheet->getStyle(
@@ -1417,7 +1341,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
                     $sheet->getRowDimension($row)->setRowHeight(30);
 
-                    if ($this->adaSubHeader) {
+                    if ($headerSpan === 2) {
                         $sheet->getRowDimension($rowEnd)->setRowHeight(20);
 
                         // No, Inspection Point, Condition, Method: gabung 2 baris header
@@ -1428,114 +1352,113 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
-                | PAKSA HEADER TANGGAL 1 - AKHIR BULAN
-                |--------------------------------------------------------------------------
+                | HEADER TANGGAL
                 */
 
-                $jumlahHari = cal_days_in_month(
-                    CAL_GREGORIAN,
-                    $this->bulan,
-                    $this->tahun
-                );
+                if ($this->modeBiasa) {
+                    // Baris 1: "Daily check" digabung selebar semua kolom tanggal
+                    // Baris 2: angka tanggal 1..akhir bulan (sudah ada di array)
+                    foreach ($this->blok as $b) {
+                        $h = $b['header'];
+                        $h2 = $h + 1;
 
-                foreach ([
-                    $this->shiftAHeaderRow,
-                    $this->shiftBHeaderRow,
-                ] as $headerRow) {
+                        $sheet->mergeCells("E{$h}:{$this->lastColumn}{$h}");
 
-                    for ($hari = 1; $hari <= $jumlahHari; $hari++) {
+                        $sheet->getStyle("E{$h2}:{$this->lastColumn}{$h2}")
+                            ->applyFromArray([
+                                'font' => [
+                                    'bold' => true,
+                                    'size' => 10,
+                                ],
+                                'alignment' => [
+                                    'horizontal' => Alignment::HORIZONTAL_CENTER,
+                                    'vertical' => Alignment::VERTICAL_CENTER,
+                                ],
+                            ]);
+                    }
+                } else {
+                    foreach ($this->blok as $b) {
+                        $headerRow = $b['header'];
 
-                        $column = $this->columnLetter(
-                            $this->dayColumn($hari, 0)
-                        );
-
-                        // Tulis angka tanggal langsung ke cell
-                        $sheet->setCellValue(
-                            "{$column}{$headerRow}",
-                            $hari
-                        );
-
-                        // Mode KWH / Plan-Act: tanggal digabung selebar 2-3 kolom
-                        if ($this->adaSubHeader) {
-                            $columnAkhir = $this->columnLetter(
-                                $this->dayColumn($hari, $this->perTanggal - 1)
+                        for ($hari = 1; $hari <= $jumlahHari; $hari++) {
+                            $column = $this->columnLetter(
+                                $this->dayColumn($hari, 0)
                             );
 
-                            $sheet->mergeCells(
-                                "{$column}{$headerRow}:{$columnAkhir}{$headerRow}"
+                            $sheet->setCellValue(
+                                "{$column}{$headerRow}",
+                                $hari
                             );
+
+                            if ($this->adaSubHeader) {
+                                $columnAkhir = $this->columnLetter(
+                                    $this->dayColumn($hari, $this->perTanggal - 1)
+                                );
+
+                                $sheet->mergeCells(
+                                    "{$column}{$headerRow}:{$columnAkhir}{$headerRow}"
+                                );
+                            }
+
+                            $sheet->getStyle(
+                                "{$column}{$headerRow}"
+                            )->applyFromArray([
+                                'font' => [
+                                    'bold' => true,
+                                    'size' => 10,
+                                ],
+                                'alignment' => [
+                                    'horizontal' => Alignment::HORIZONTAL_CENTER,
+                                    'vertical' => Alignment::VERTICAL_CENTER,
+                                ],
+                            ]);
                         }
-
-                        // Pastikan header tanggal terlihat
-                        $sheet->getStyle(
-                            "{$column}{$headerRow}"
-                        )->applyFromArray([
-                            'font' => [
-                                'bold' => true,
-                                'size' => 10,
-                            ],
-                            'alignment' => [
-                                'horizontal' => Alignment::HORIZONTAL_CENTER,
-                                'vertical' => Alignment::VERTICAL_CENTER,
-                            ],
-                        ]);
                     }
                 }
 
                 /*
-                |--------------------------------------------------------------------------
-                | DATA SHIFT A
-                |--------------------------------------------------------------------------
+                | DATA SHIFT
                 */
 
-                if ($this->shiftAStartRow <= $this->shiftAEndRow) {
-
-                    $this->styleDataTable(
-                        $sheet,
-                        $this->shiftAStartRow,
-                        $this->shiftAEndRow
-                    );
+                foreach ($this->blok as $b) {
+                    if ($b['start'] <= $b['end']) {
+                        $this->styleDataTable($sheet, $b['start'], $b['end']);
+                    }
                 }
 
                 /*
-                |--------------------------------------------------------------------------
-                | DATA SHIFT B
-                |--------------------------------------------------------------------------
-                */
-
-                if ($this->shiftBStartRow <= $this->shiftBEndRow) {
-
-                    $this->styleDataTable(
-                        $sheet,
-                        $this->shiftBStartRow,
-                        $this->shiftBEndRow
-                    );
-                }
-
-                /*
-                |--------------------------------------------------------------------------
                 | WEEKEND
-                |--------------------------------------------------------------------------
+                | Mode biasa: sampai bagian Monthly (centang ada di kolom tanggal asli)
                 */
 
-                $this->styleWeekendColumns(
-                    $sheet,
-                    $this->shiftAHeaderRow,
-                    $this->shiftAEndRow
-                );
-
-                $this->styleWeekendColumns(
-                    $sheet,
-                    $this->shiftBHeaderRow,
-                    $this->shiftBEndRow
-                );
+                foreach ($this->blok as $b) {
+                    if ($this->modeBiasa) {
+                        $this->styleWeekendColumns(
+                            $sheet,
+                            $b['header'] + 1,
+                            $b['monthlyEnd']
+                        );
+                    } else {
+                        $this->styleWeekendColumns(
+                            $sheet,
+                            $b['header'],
+                            $b['end']
+                        );
+                    }
+                }
 
                 /*
-                |--------------------------------------------------------------------------
+                | MODE BIASA: label Weekly / Monthly + garis blok minggu
+                */
+
+                if ($this->modeBiasa) {
+                    foreach ($this->blok as $b) {
+                        $this->styleBlokBiasa($sheet, $b, $jumlahHari);
+                    }
+                }
+
+                /*
                 | WARNA KHUSUS KWH: selisih merah
-                | (setelah weekend, supaya tidak tertimpa)
-                |--------------------------------------------------------------------------
                 */
 
                 foreach ($this->redCells as $cell) {
@@ -1545,10 +1468,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
                 | KOMENTAR EXCEL PADA SEL YANG PUNYA CATATAN
-                | (segitiga merah di pojok sel, isi catatan muncul saat kursor diarahkan)
-                |--------------------------------------------------------------------------
                 */
 
                 foreach ($this->noteCells as $note) {
@@ -1561,9 +1481,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
-                | CATATAN CHECKLIST (daftar di bawah tabel shift)
-                |--------------------------------------------------------------------------
+                | CATATAN CHECKLIST
                 */
 
                 $barisCatatan = [];
@@ -1571,7 +1489,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 if ($this->catatanStartRow > 0) {
                     $akhirCatatan = $this->mergeAkhirColumn();
 
-                    // Judul
                     $sheet->mergeCells(
                         "A{$this->catatanTitleRow}:{$this->lastColumn}{$this->catatanTitleRow}"
                     );
@@ -1608,7 +1525,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
                     $sheet->getRowDimension($this->catatanTitleRow)->setRowHeight(24);
 
-                    // Header
                     $sheet->mergeCells(
                         "E{$this->catatanHeaderRow}:{$akhirCatatan}{$this->catatanHeaderRow}"
                     );
@@ -1645,13 +1561,11 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
                     $sheet->getRowDimension($this->catatanHeaderRow)->setRowHeight(22);
 
-                    // Data
                     for ($r = $this->catatanStartRow; $r <= $this->catatanEndRow; $r++) {
                         $sheet->mergeCells("E{$r}:{$akhirCatatan}{$r}");
 
                         $n = $this->catatanSorted[$r - $this->catatanStartRow] ?? null;
 
-                        // merge tidak auto-tinggi, jadi tinggi baris dihitung dari panjang teks
                         $barisTeks = $n ? (int) ceil(mb_strlen($n['catatan']) / 70) : 1;
                         $barisItem = $n ? (int) ceil(mb_strlen($n['item']) / 30) : 1;
 
@@ -1680,7 +1594,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         ],
                     ]);
 
-                    // No, Tanggal, Shift / Kolom rata tengah
                     foreach (['A', 'C', 'D'] as $col) {
                         $sheet->getStyle(
                             "{$col}{$this->catatanStartRow}:{$col}{$this->catatanEndRow}"
@@ -1689,7 +1602,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         );
                     }
 
-                    // Catatan rata kiri
                     $sheet->getStyle(
                         "E{$this->catatanStartRow}:{$akhirCatatan}{$this->catatanEndRow}"
                     )->getAlignment()->setHorizontal(
@@ -1698,9 +1610,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
-                | MONITORING RUNNING HOURS (selebar tabel Shift)
-                |--------------------------------------------------------------------------
+                | MONITORING RUNNING HOURS
                 */
 
                 $barisMon = [];
@@ -1712,7 +1622,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     $barisMon[] = $this->monTitleRow;
                     $barisMon[] = $hM;
 
-                    // Judul
                     $sheet->mergeCells(
                         "A{$this->monTitleRow}:{$this->lastColumn}{$this->monTitleRow}"
                     );
@@ -1749,7 +1658,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
                     $sheet->getRowDimension($this->monTitleRow)->setRowHeight(24);
 
-                    // Header
                     $sheet->getStyle(
                         "A{$hM}:{$this->lastColumn}{$hM}"
                     )->applyFromArray([
@@ -1793,7 +1701,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         }
                     }
 
-                    // Data (tiap item = 2 baris: Foto + Actual Running)
                     if ($this->monStartRow <= $this->monEndRow) {
                         $sheet->getStyle(
                             "A{$this->monStartRow}:{$this->lastColumn}{$this->monEndRow}"
@@ -1839,7 +1746,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                                 }
                             }
 
-                            // baris foto lebih tinggi supaya foto muat
                             $sheet->getRowDimension($r1)->setRowHeight(82);
                             $sheet->getRowDimension($r2)->setRowHeight(22);
 
@@ -1850,9 +1756,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
-                | KONSUMSI BAHAN BAKAR (selebar tabel Shift)
-                |--------------------------------------------------------------------------
+                | KONSUMSI BAHAN BAKAR
                 */
 
                 $barisBbm = [];
@@ -1864,7 +1768,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     $barisBbm[] = $this->bbmTitleRow;
                     $barisBbm[] = $hB;
 
-                    // Judul
                     $sheet->mergeCells(
                         "A{$this->bbmTitleRow}:{$this->lastColumn}{$this->bbmTitleRow}"
                     );
@@ -1901,7 +1804,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
                     $sheet->getRowDimension($this->bbmTitleRow)->setRowHeight(24);
 
-                    // Header
                     $sheet->getStyle(
                         "A{$hB}:{$this->lastColumn}{$hB}"
                     )->applyFromArray([
@@ -1943,7 +1845,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         }
                     }
 
-                    // Data (tiap item = 2 baris: Running Hours + Konsumsi Solar)
                     if ($this->bbmStartRow <= $this->bbmEndRow) {
                         $sheet->getStyle(
                             "A{$this->bbmStartRow}:{$this->lastColumn}{$this->bbmEndRow}"
@@ -1971,8 +1872,8 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         );
 
                         foreach ($this->bbmItems as $i => $item) {
-                            $r1 = $this->bbmStartRow + ($i * 2); // running hours
-                            $r2 = $r1 + 1;                       // konsumsi solar
+                            $r1 = $this->bbmStartRow + ($i * 2);
+                            $r2 = $r1 + 1;
 
                             foreach (['A', 'B', 'C', 'D'] as $col) {
                                 $sheet->mergeCells("{$col}{$r1}:{$col}{$r2}");
@@ -1996,7 +1897,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         }
                     }
 
-                    // Catatan rumus
                     if ($this->bbmCatatanRow > 0) {
                         $rc = $this->bbmCatatanRow;
 
@@ -2013,10 +1913,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
-                | PELUMASAN (tabel di bawah catatan, sebelum abnormality)
-                | Selebar tabel Shift (A sampai kolom terakhir).
-                |--------------------------------------------------------------------------
+                | PELUMASAN
                 */
 
                 $barisLub = [];
@@ -2032,7 +1929,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     $barisLub[] = $h1;
                     $barisLub[] = $h2;
 
-                    // Judul
                     $sheet->mergeCells(
                         "A{$this->lubTitleRow}:{$this->lastColumn}{$this->lubTitleRow}"
                     );
@@ -2069,7 +1965,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
                     $sheet->getRowDimension($this->lubTitleRow)->setRowHeight(24);
 
-                    // Header (2 baris)
                     $sheet->getStyle(
                         "A{$h1}:{$akhirLub}{$h2}"
                     )->applyFromArray([
@@ -2103,12 +1998,10 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     $sheet->getRowDimension($h1)->setRowHeight(22);
                     $sheet->getRowDimension($h2)->setRowHeight(20);
 
-                    // Kolom A-D: gabung 2 baris header
                     foreach (['A', 'B', 'C', 'D'] as $col) {
                         $sheet->mergeCells("{$col}{$h1}:{$col}{$h2}");
                     }
 
-                    // Method, Tools, Time, PIC: gabung selebar segmen dan 2 baris header
                     foreach (['method', 'tools', 'time', 'pic'] as $kunci) {
                         $s = $this->columnLetter($seg[$kunci]['start']);
                         $e = $this->columnLetter($seg[$kunci]['end']);
@@ -2116,7 +2009,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         $sheet->mergeCells("{$s}{$h1}:{$e}{$h2}");
                     }
 
-                    // "Interval" di atas Day / Week / Month / Year
                     $sheet->mergeCells(
                         $this->columnLetter($seg['day']['start']) . $h1
                         . ':' . $this->columnLetter($seg['year']['end']) . $h1
@@ -2131,7 +2023,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         }
                     }
 
-                    // Data
                     foreach ($this->lubData as $i => $lub) {
                         $r = $this->lubStartRow + $i;
 
@@ -2144,7 +2035,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                             }
                         }
 
-                        // merge tidak auto-tinggi, jadi tinggi baris dihitung dari panjang teks
                         $baris = max(
                             1,
                             (int) ceil(mb_strlen((string) $lub->sub_mesin) / 30),
@@ -2179,14 +2069,12 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                             ],
                         ]);
 
-                        // No rata tengah
                         $sheet->getStyle(
                             "A{$this->lubStartRow}:A{$this->lubEndRow}"
                         )->getAlignment()->setHorizontal(
                             Alignment::HORIZONTAL_CENTER
                         );
 
-                        // Time + Day..Year rata tengah (tanda "o" dibuat tebal)
                         $tengahAwal = $this->columnLetter($seg['time']['start']);
                         $tengahAkhir = $this->columnLetter($seg['year']['end']);
 
@@ -2205,9 +2093,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
                 | ABNORMALITY TITLE
-                |--------------------------------------------------------------------------
                 */
 
                 $sheet->mergeCells(
@@ -2245,9 +2131,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 ]);
 
                 /*
-                |--------------------------------------------------------------------------
-                | ABNORMALITY HEADER + DATA (selebar tabel Shift)
-                |--------------------------------------------------------------------------
+                | ABNORMALITY HEADER + DATA
                 */
 
                 $abn = $this->abnSegments();
@@ -2288,7 +2172,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 $sheet->getRowDimension($hAbn)->setRowHeight(22);
                 $barisAbn[] = $hAbn;
 
-                // header + semua baris data: merge C:D (Abnormality) dan tiap segmen
                 for ($r = $hAbn; $r <= max($hAbn, $this->abnormalityEndRow); $r++) {
                     $sheet->mergeCells("C{$r}:D{$r}");
 
@@ -2322,14 +2205,12 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         ],
                     ]);
 
-                    // No & Tanggal rata tengah
                     $sheet->getStyle(
                         "A{$this->abnormalityStartRow}:B{$this->abnormalityEndRow}"
                     )->getAlignment()->setHorizontal(
                         Alignment::HORIZONTAL_CENTER
                     );
 
-                    // Status rata tengah
                     $stS = $this->columnLetter($abn['status']['start']);
                     $stE = $this->columnLetter($abn['status']['end']);
 
@@ -2339,7 +2220,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         Alignment::HORIZONTAL_CENTER
                     );
 
-                    // tinggi baris dihitung dari panjang teks (merge tidak auto-tinggi)
                     foreach ($abnormalities as $i => $ab) {
                         $r = $this->abnormalityStartRow + $i;
 
@@ -2357,20 +2237,16 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
                 | LEBAR KOLOM
-                |--------------------------------------------------------------------------
                 */
                 $sheet->getColumnDimension('A')->setWidth(6);
                 $sheet->getColumnDimension('B')->setWidth(32);
                 $sheet->getColumnDimension('C')->setWidth(20);
                 $sheet->getColumnDimension('D')->setWidth(18);
 
-                // Kolom tanggal
                 for ($hari = 1; $hari <= $jumlahHari; $hari++) {
 
                     if ($this->pakaiActual) {
-                        // Act, Sel, Catatan
                         $lebar = [9, 7, 16];
 
                         for ($sub = 0; $sub < 3; $sub++) {
@@ -2383,7 +2259,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                                 ->setWidth($lebar[$sub]);
                         }
                     } else {
-                        // Plan, Act (2 kolom) atau centang (1 kolom)
                         for ($sub = 0; $sub < $this->perTanggal; $sub++) {
                             $letter = $this->columnLetter(
                                 $this->dayColumn($hari, $sub)
@@ -2397,32 +2272,39 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
                 | ROW HEIGHT DATA
-                |--------------------------------------------------------------------------
                 */
 
                 $barisKhusus = [
                     1,
                     2,
                     3,
-                    $this->shiftATitleRow,
-                    $this->shiftBTitleRow,
                     $this->abnormalityTitleRow,
                     $this->abnormalityHeaderRow,
                 ];
+
+                foreach ($this->blok as $b) {
+                    $barisKhusus[] = $b['title'];
+
+                    for ($i = 0; $i < $headerSpan; $i++) {
+                        $barisKhusus[] = $b['header'] + $i;
+                    }
+
+                    if ($this->modeBiasa) {
+                        $barisKhusus[] = $b['weeklyLabel'];
+                        $barisKhusus[] = $b['monthlyLabel'];
+                    }
+                }
 
                 if ($this->catatanStartRow > 0) {
                     $barisKhusus[] = $this->catatanTitleRow;
                     $barisKhusus[] = $this->catatanHeaderRow;
 
-                    // tinggi baris catatan sudah dihitung sendiri di atas
                     foreach ($barisCatatan as $r) {
                         $barisKhusus[] = $r;
                     }
                 }
 
-                // tinggi baris monitoring & bahan bakar juga sudah dihitung sendiri di atas
                 foreach ($barisMon as $r) {
                     $barisKhusus[] = $r;
                 }
@@ -2431,23 +2313,12 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     $barisKhusus[] = $r;
                 }
 
-                // tinggi baris pelumasan juga sudah dihitung sendiri di atas
                 foreach ($barisLub as $r) {
                     $barisKhusus[] = $r;
                 }
 
-                // tinggi baris abnormality juga sudah dihitung sendiri di atas
                 foreach ($barisAbn as $r) {
                     $barisKhusus[] = $r;
-                }
-
-                foreach ([
-                    $this->shiftAHeaderRow,
-                    $this->shiftBHeaderRow,
-                ] as $headerRow) {
-                    for ($i = 0; $i < $headerSpan; $i++) {
-                        $barisKhusus[] = $headerRow + $i;
-                    }
                 }
 
                 for ($row = 1; $row <= $highestRow; $row++) {
@@ -2459,18 +2330,14 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
                 | FOTO MONITORING (maks 110 x 100 px, proporsional)
-                |--------------------------------------------------------------------------
                 */
 
-                // tinggi baris foto 82 pt = sekitar 109 px
                 $tinggiBarisPx = (int) round(82 * 96 / 72);
 
                 foreach ($this->monFotos as [$barisFoto, $kolomAwal, $kolomAkhir, $pathFoto]) {
                     $ukuran = @getimagesize($pathFoto);
 
-                    // lebar seluruh kotak Week (gabungan beberapa kolom)
                     $lebarKotakPx = 0;
 
                     for ($c = $kolomAwal; $c <= $kolomAkhir; $c++) {
@@ -2489,11 +2356,8 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         $tinggiFoto = (int) ($ukuran[1] * $skala);
                     }
 
-                    // posisi kiri foto (dari tepi kiri kotak) supaya tepat di tengah
                     $targetX = max(0, (int) (($lebarKotakPx - $lebarFoto) / 2));
 
-                    // Excel hanya menerima geseran di dalam kolom tempat foto menempel,
-                    // jadi cari kolom yang berisi titik targetX lalu geser di dalamnya.
                     $kolomTempel = $kolomAwal;
                     $sudahLewat = 0;
 
@@ -2526,9 +2390,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 }
 
                 /*
-                |--------------------------------------------------------------------------
                 | PAGE SETUP
-                |--------------------------------------------------------------------------
                 */
 
                 $sheet->getPageSetup()
@@ -2547,7 +2409,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     ->setLeft(0.25)
                     ->setRight(0.25);
 
-                // Zoom agar seluruh tanggal dalam satu bulan lebih mudah terlihat
                 $sheet->getSheetView()->setZoomScale(70);
 
                 $sheet->getPageSetup()
@@ -2555,22 +2416,77 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                         "A1:{$this->lastColumn}{$highestRow}"
                     );
 
-                /*
-                |--------------------------------------------------------------------------
-                | FREEZE
-                |--------------------------------------------------------------------------
-                */
-
                 // $sheet->freezePane('E1');
             },
         ];
     }
 
     /**
+     * MODE BIASA: styling label "Weekly check" / "Monthly check".
+     *
+     * Kotak centang weekly & monthly TIDAK di-merge: tiap centang berada
+     * di kolom tanggal aslinya, jadi grid kolom tanggal tetap utuh seperti
+     * bagian Daily. Garis tebal menandai awal tiap blok 7 hari pada Weekly.
+     */
+    private function styleBlokBiasa(Worksheet $sheet, array $b, int $jumlahHari): void
+    {
+        $akhir = $this->lastColumn;
+
+        // ---------- baris label (hanya label yang digabung) ----------
+        foreach (['weekly', 'monthly'] as $f) {
+            $lr = $b[$f . 'Label'];
+
+            $sheet->mergeCells("E{$lr}:{$akhir}{$lr}");
+
+            $sheet->getStyle("A{$lr}:{$akhir}{$lr}")->applyFromArray([
+                'font' => [
+                    'bold' => true,
+                    'size' => 11,
+                ],
+
+                'alignment' => [
+                    'horizontal' => Alignment::HORIZONTAL_CENTER,
+                    'vertical' => Alignment::VERTICAL_CENTER,
+                ],
+
+                'fill' => [
+                    'fillType' => Fill::FILL_SOLID,
+                    'color' => [
+                        'rgb' => 'EDEDED',
+                    ],
+                ],
+            ]);
+
+            $sheet->getRowDimension($lr)->setRowHeight(22);
+        }
+
+        // ---------- centang weekly & monthly: tanpa merge ----------
+        foreach (['weekly', 'monthly'] as $f) {
+            $mulai = $b[$f . 'Start'];
+            $selesai = $b[$f . 'End'];
+
+            $sheet->getStyle("E{$mulai}:{$akhir}{$selesai}")
+                ->getFont()
+                ->setSize(12)
+                ->setBold(true);
+        }
+
+        // // ---------- weekly: garis tebal di awal tiap blok 7 hari ----------
+        // for ($mulai = 1; $mulai <= $jumlahHari; $mulai += 7) {
+        //     $col = $this->columnLetter($this->dayColumn($mulai));
+
+        //     $sheet->getStyle("{$col}{$b['weeklyStart']}:{$col}{$b['weeklyEnd']}")
+        //         ->getBorders()
+        //         ->getLeft()
+        //         ->setBorderStyle(Border::BORDER_MEDIUM);
+        // }
+    }
+
+    /**
      * Style data table.
      */
     private function styleDataTable(
-        $sheet,
+        Worksheet $sheet,
         int $startRow,
         int $endRow
     ): void {
@@ -2592,34 +2508,25 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
             ],
         ]);
 
-        /*
-         * No
-         */
+        // No
         $sheet->getStyle(
             "A{$startRow}:A{$endRow}"
         )->getAlignment()->setHorizontal(
             Alignment::HORIZONTAL_CENTER
         );
 
-        /*
-         * Tanggal
-         */
+        // Tanggal
         $sheet->getStyle(
             "E{$startRow}:{$this->lastColumn}{$endRow}"
         )->getAlignment()->setHorizontal(
             Alignment::HORIZONTAL_CENTER
         );
 
-        /*
-         * ✓ dibuat lebih jelas (mode biasa / Plan-Act) / angka (mode KWH).
-         */
         $sheet->getStyle(
             "E{$startRow}:{$this->lastColumn}{$endRow}"
         )->getFont()->setSize($this->pakaiActual ? 10 : 11);
 
-        /*
-         * Mode KWH: kolom Catatan rata kiri dan font kecil
-         */
+        // Mode KWH: kolom Catatan rata kiri dan font kecil
         if ($this->pakaiActual) {
             $jumlahHari = cal_days_in_month(
                 CAL_GREGORIAN,
@@ -2645,7 +2552,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
      * Weekend diberi warna abu-abu tipis.
      */
     private function styleWeekendColumns(
-        $sheet,
+        Worksheet $sheet,
         int $headerRow,
         int $endRow
     ): void {
@@ -2667,11 +2574,10 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                 $hari
             );
 
-            if (!$tanggal->isWeekend()) {
+            if (! $tanggal->isWeekend()) {
                 continue;
             }
 
-            // semua kolom milik tanggal ini (1, 2, atau 3 kolom)
             for ($sub = 0; $sub < $this->perTanggal; $sub++) {
 
                 $column = $this->columnLetter(
@@ -2693,9 +2599,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         }
     }
 
-    /**
-     * Perkiraan lebar kolom (px) sesuai pengaturan lebar kolom di registerEvents().
-     */
     private function lebarKolomPx(int $kolom): int
     {
         if ($kolom <= 4) {
@@ -2709,9 +2612,6 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
         return (int) round($karakter * 7 + 5);
     }
 
-    /**
-     * Convert nomor kolom menjadi huruf Excel.
-     */
     private function columnLetter(int $column): string
     {
         $letter = '';

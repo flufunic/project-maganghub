@@ -3,26 +3,29 @@
 namespace App\Http\Controllers;
 
 use App\Models\CheckSheet;
+use App\Models\CheckSheetNotification;
 use App\Models\CheckSheetPengiriman;
 use App\Services\CheckSheetMingguan;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Models\CheckSheetNotification;
 
 class CheckSheetPimpinanController extends Controller
 {
     public function index(Request $request): Response
     {
-        $divisis = CheckSheetMingguan::divisiList();
+        $divisis    = CheckSheetMingguan::divisiList();
+        $namaSheets = CheckSheetMingguan::namaCheckSheet();
 
         $pengirimans = CheckSheetPengiriman::with('pengirim')
             ->whereNotNull('divisi_id')
             ->orderByDesc('minggu_mulai')
             ->orderBy('divisi_id')
+            ->orderBy('check_sheet_id')
+            ->orderBy('shift')
             ->get()
-            ->map(fn ($p) => $this->format($p, $divisis));
+            ->map(fn ($p) => $this->format($p, $divisis, $namaSheets));
 
         // =====================================================
         // NOTIFIKASI KHUSUS CHECK SHEET PIMPINAN
@@ -33,23 +36,21 @@ class CheckSheetPimpinanController extends Controller
             ->whereHas('pengiriman')
             ->latest();
 
-        // Jumlah notifikasi yang belum dibaca
         $unreadCount = (clone $queryNotifikasi)
             ->whereNull('dibaca_pada')
             ->count();
 
-        // Ambil maksimal 10 notifikasi terbaru
         $notifications = (clone $queryNotifikasi)
             ->limit(10)
             ->get()
             ->map(function ($notification) {
                 return [
-                    'id' => $notification->id,
-                    'judul' => $notification->judul,
-                    'pesan' => $notification->pesan,
-                    'dibaca' => !is_null($notification->dibaca_pada),
-                    'waktu' => $notification->created_at?->diffForHumans(),
-                    'url' => route(
+                    'id'       => $notification->id,
+                    'judul'    => $notification->judul,
+                    'pesan'    => $notification->pesan,
+                    'dibaca'   => ! is_null($notification->dibaca_pada),
+                    'waktu'    => $notification->created_at?->diffForHumans(),
+                    'url'      => route(
                         'pimpinan.check-sheet.show',
                         $notification->pengiriman->id
                     ),
@@ -67,16 +68,18 @@ class CheckSheetPimpinanController extends Controller
                 'role' => $request->user()?->role,
             ],
 
-            'pengirimans' => $pengirimans,
-
-            // Data notifikasi Check Sheet saja
+            'pengirimans'   => $pengirimans,
             'notifications' => $notifications,
-            'unreadCount' => $unreadCount,
+            'unreadCount'   => $unreadCount,
         ]);
     }
 
     public function show(Request $request, CheckSheetPengiriman $pengiriman): Response
     {
+        // Pimpinan sudah membuka detailnya, jadi notifikasi pengiriman ini
+        // otomatis dianggap terbaca.
+        $this->tandaiNotifikasiTerbaca($request, $pengiriman);
+
         return Inertia::render('Pimpinan/CheckSheet/Detail', [
             'user' => [
                 'name' => $request->user()?->name,
@@ -84,26 +87,32 @@ class CheckSheetPimpinanController extends Controller
             ],
             'pengiriman' => $this->format(
                 $pengiriman->load('pengirim'),
-                CheckSheetMingguan::divisiList()
-            ),
-            'rekap' => CheckSheetMingguan::rekap(
-                $pengiriman->minggu_mulai,
-                (int) $pengiriman->divisi_id
+                CheckSheetMingguan::divisiList(),
+                CheckSheetMingguan::namaCheckSheet()
             ),
 
-            // Data tambahan per check sheet (Pelumasan, Monitoring Running Hours, BBM).
-            // Di halaman, tiap blok check sheet mengambilnya lewat nama check sheet.
+            // check_sheet_id terisi -> hanya check sheet itu.
+            // NULL (data lama) -> seluruh check sheet divisi.
+            'rekap' => CheckSheetMingguan::rekap(
+                $pengiriman->minggu_mulai,
+                (int) $pengiriman->divisi_id,
+                $pengiriman->check_sheet_id ? (int) $pengiriman->check_sheet_id : null,
+                (string) $pengiriman->shift
+            ),
+
             'detail' => $this->detailTambahan($pengiriman),
         ]);
     }
 
-    public function periksa(CheckSheetPengiriman $pengiriman)
+    public function periksa(Request $request, CheckSheetPengiriman $pengiriman)
     {
         if ($pengiriman->status !== 'menunggu') {
             return back()->withErrors(['pengiriman' => 'Pengiriman ini sudah diproses.']);
         }
 
         $pengiriman->update(['status' => 'diperiksa']);
+
+        $this->tandaiNotifikasiTerbaca($request, $pengiriman);
 
         return redirect()
             ->route('pimpinan.check-sheet.index')
@@ -125,6 +134,8 @@ class CheckSheetPimpinanController extends Controller
             'alasan_penolakan' => $request->alasan_penolakan,
         ]);
 
+        $this->tandaiNotifikasiTerbaca($request, $pengiriman);
+
         return redirect()
             ->route('pimpinan.check-sheet.index')
             ->with('success', 'Check sheet ditolak dan alasan penolakan disimpan.');
@@ -141,13 +152,27 @@ class CheckSheetPimpinanController extends Controller
             ->with('success', 'Data pengiriman berhasil dihapus.');
     }
 
-    private function format(CheckSheetPengiriman $p, array $divisis): array
+    /** Tandai notifikasi pengiriman ini (milik pimpinan yang sedang login) sebagai terbaca. */
+    private function tandaiNotifikasiTerbaca(Request $request, CheckSheetPengiriman $pengiriman): void
+    {
+        CheckSheetNotification::where('user_id', $request->user()->id)
+            ->where('check_sheet_pengiriman_id', $pengiriman->id)
+            ->whereNull('dibaca_pada')
+            ->update(['dibaca_pada' => now()]);
+    }
+
+    private function format(CheckSheetPengiriman $p, array $divisis, array $namaSheets): array
     {
         return [
             'id'               => $p->id,
             'mulai'            => $p->minggu_mulai->format('Y-m-d'),
             'label'            => CheckSheetMingguan::label($p->minggu_mulai),
             'divisi'           => $divisis[$p->divisi_id] ?? '-',
+            'check_sheet_id'   => $p->check_sheet_id,
+            // NULL = data lama yang dikirim per divisi
+            'check_sheet'      => $p->check_sheet_id ? ($namaSheets[$p->check_sheet_id] ?? '-') : null,
+            'shift'            => $p->shift,
+            'shift_label'      => CheckSheetMingguan::labelShift((string) $p->shift),
             'dikirim_oleh'     => $p->pengirim?->name,
             'dikirim_pada'     => $p->dikirim_pada?->translatedFormat('d F Y'),
             'status'           => $p->status,
@@ -159,12 +184,8 @@ class CheckSheetPimpinanController extends Controller
     |--------------------------------------------------------------------------
     | DATA TAMBAHAN PER CHECK SHEET
     |--------------------------------------------------------------------------
-    | Hanya check sheet yang memakai opsi:
-    |   pakai_pelumasan  -> tabel Pelumasan (jadwal statis)
-    |   pakai_monitoring -> Running Hours (+ BBM kalau pakai_bbm)
-    |
-    | Tabel harian (KWH / Plan & Act / centang) dan abnormality sudah ada
-    | di $rekap, jadi tidak dikirim ulang di sini.
+    | Pelumasan, Monitoring Running Hours, dan BBM. Kalau pengiriman ini
+    | per check sheet, hanya check sheet itu yang diambil.
     */
 
     private function detailTambahan(CheckSheetPengiriman $p): array
@@ -199,6 +220,7 @@ class CheckSheetPimpinanController extends Controller
             'bbmItems.weeks' => $filterBulan,
         ])
             ->where('divisi_id', $p->divisi_id)
+            ->when($p->check_sheet_id, fn ($q) => $q->where('id', $p->check_sheet_id))
             ->where(function ($q) {
                 $q->where('pakai_pelumasan', true)
                     ->orWhere('pakai_monitoring', true);
@@ -227,7 +249,6 @@ class CheckSheetPimpinanController extends Controller
                     ])->values()->all()
                     : [],
 
-                // Kolom tabel monitoring / BBM diteruskan apa adanya (termasuk 'weeks')
                 'monitoring' => $cs->pakai_monitoring
                     ? $cs->monitoringItems->map(fn ($m) => $m->toArray())->values()->all()
                     : [],

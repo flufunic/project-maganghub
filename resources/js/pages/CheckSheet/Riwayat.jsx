@@ -157,7 +157,7 @@ function StatusBadge({ status }) {
 // CONFIRMATION MODAL
 // =========================================================
 
-function ConfirmDialog({ open, onCancel, onConfirm, periode, divisi }) {
+function ConfirmDialog({ open, onCancel, onConfirm, periode, divisi, checkSheet }) {
     const confirmRef = useRef(null);
 
     useEffect(() => {
@@ -235,9 +235,9 @@ function ConfirmDialog({ open, onCancel, onConfirm, periode, divisi }) {
                         <p className="truncate text-sm font-bold text-slate-800">
                             {periode}
                         </p>
-                        {divisi && (
+                        {(checkSheet || divisi) && (
                             <p className="mt-0.5 truncate text-[11px] font-medium text-slate-500">
-                                Divisi {divisi}
+                                {checkSheet ? `${checkSheet} · ` : ''}Divisi {divisi}
                             </p>
                         )}
                     </div>
@@ -348,6 +348,15 @@ function RiwayatRow({ p, onResend, index }) {
             </td>
 
             <td className="px-6 py-4">
+                <p className="text-[13px] font-bold text-slate-800">
+                    {p.check_sheet ?? <span className="font-medium text-slate-400">Semua (data lama)</span>}
+                </p>
+                {p.shift_label && (
+                    <p className="mt-0.5 text-[11px] font-semibold text-violet-600">{p.shift_label}</p>
+                )}
+            </td>
+
+            <td className="px-6 py-4">
                 <div className="space-y-2">
                     <StatusBadge status={p.status} />
 
@@ -411,7 +420,7 @@ function RiwayatCard({ p, onResend, index }) {
                             {p.label}
                         </p>
                         <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                            {p.divisi} · {p.tahun || '-'}
+                            {p.check_sheet ? `${p.check_sheet}${p.shift_label ? ` (${p.shift_label})` : ''} · ` : ''}{p.divisi} · {p.tahun || '-'}
                         </p>
                     </div>
                 </div>
@@ -811,11 +820,12 @@ export default function Riwayat({ pengirimans = [], divisis = [] }) {
                                 <div key={listKey}>
                                     {/* DESKTOP TABLE */}
                                     <div className="hidden overflow-x-auto md:block">
-                                        <table className="w-full min-w-[850px] text-sm">
+                                        <table className="w-full min-w-[960px] text-sm">
                                             <thead>
                                                 <tr className="border-b border-slate-100 text-left text-xs font-semibold text-slate-400">
                                                     <th className="px-6 py-3.5 font-semibold">Periode</th>
                                                     <th className="px-6 py-3.5 font-semibold">Divisi</th>
+                                                    <th className="px-6 py-3.5 font-semibold">Check Sheet</th>
                                                     <th className="px-6 py-3.5 font-semibold">Status pemeriksaan</th>
                                                     <th className="px-6 py-3.5 font-semibold">Pengiriman</th>
                                                     <th className="px-6 py-3.5 text-right font-semibold">Aksi</th>
@@ -875,6 +885,11 @@ export default function Riwayat({ pengirimans = [], divisis = [] }) {
                 divisi={selectedResend?.divisi || ''}
                 onCancel={tutupDialog}
                 onConfirm={konfirmasiKirimUlang}
+                checkSheet={
+                    selectedResend?.check_sheet
+                        ? `${selectedResend.check_sheet}${selectedResend.shift_label ? ` (${selectedResend.shift_label})` : ''}`
+                        : ''
+                }
             />
         </>
     );

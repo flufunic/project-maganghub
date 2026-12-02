@@ -32,7 +32,7 @@ function StatusBadge({ status }) {
     ];
 
     return (
-        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${cls}`}>
+        <span className={`inline-flex shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${cls}`}>
             {teks}
         </span>
     );
@@ -45,7 +45,7 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
     const [selectedMonth, setSelectedMonth] = useState(Number(bulan));
     const [selectedYear, setSelectedYear] = useState(Number(tahun));
     const [mingguMulai, setMingguMulai] = useState('');
-    const [divisiId, setDivisiId] = useState(null);
+    const [terpilih, setTerpilih] = useState([]); // daftar check_sheet_id
     const [confirmDialog, setConfirmDialog] = useState(null);
     const [toast, setToast] = useState(null);
 
@@ -58,11 +58,11 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
     // pilih minggu default: minggu terbaru yang sudah bisa dikirim
     useEffect(() => {
         const bisa = [...minggu].reverse().find((m) =>
-            (m.divisis ?? []).some((d) => d.boleh_kirim)
+            (m.sheets ?? []).some((s) => s.boleh_kirim)
         );
 
         setMingguMulai(bisa?.mulai ?? minggu[0]?.mulai ?? '');
-        setDivisiId(null);
+        setTerpilih([]);
     }, [minggu]);
 
     useEffect(() => {
@@ -86,10 +86,36 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
         [minggu, mingguMulai]
     );
 
-    const divisiTerpilih = useMemo(
-        () => mingguTerpilih?.divisis?.find((d) => d.divisi_id === divisiId) ?? null,
-        [mingguTerpilih, divisiId]
-    );
+    const semuaSheet = mingguTerpilih?.sheets ?? [];
+    const bisaDikirim = semuaSheet.filter((s) => s.boleh_kirim);
+
+    // dikelompokkan per divisi, urutan asli dari server dipertahankan
+    const grup = useMemo(() => {
+        const hasil = [];
+
+        semuaSheet.forEach((s) => {
+            let g = hasil.find((x) => x.divisi === s.divisi);
+
+            if (!g) {
+                g = { divisi: s.divisi, sheets: [] };
+                hasil.push(g);
+            }
+
+            g.sheets.push(s);
+        });
+
+        return hasil;
+    }, [semuaSheet]);
+
+    const sheetTerpilih = semuaSheet.filter((s) => terpilih.includes(s.key));
+    const semuaDipilih = bisaDikirim.length > 0 && terpilih.length === bisaDikirim.length;
+    const semuaUlang = sheetTerpilih.length > 0 && sheetTerpilih.every((s) => s.status === 'ditolak');
+
+    const toggle = (id) =>
+        setTerpilih((lama) => (lama.includes(id) ? lama.filter((x) => x !== id) : [...lama, id]));
+
+    const toggleSemua = () =>
+        setTerpilih(semuaDipilih ? [] : bisaDikirim.map((s) => s.key));
 
     const ubahPeriode = (month, year) => {
         if (year < MIN_YEAR || year > MAX_YEAR) return;
@@ -105,13 +131,15 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
     };
 
     const kirim = () => {
-        if (!mingguTerpilih || !divisiTerpilih) return;
+        if (!mingguTerpilih || sheetTerpilih.length === 0) return;
 
-        const ulang = divisiTerpilih.status === 'ditolak';
+        const satu = sheetTerpilih.length === 1;
 
         setConfirmDialog({
-            title: ulang ? 'Kirim ulang?' : 'Kirim ke pimpinan?',
-            message: `${divisiTerpilih.divisi} · ${mingguTerpilih.label} akan dikirim ke pimpinan untuk diperiksa.`,
+            title: semuaUlang ? 'Kirim ulang?' : 'Kirim ke pimpinan?',
+            message: satu
+                ? `${sheetTerpilih[0].nama}${sheetTerpilih[0].shift_label ? ` (${sheetTerpilih[0].shift_label})` : ''} · ${mingguTerpilih.label} akan dikirim ke pimpinan untuk diperiksa.`
+                : `${sheetTerpilih.length} check sheet · ${mingguTerpilih.label} akan dikirim ke pimpinan untuk diperiksa.`,    
             confirmLabel: 'Ya, Kirim',
             tone: 'blue',
             onConfirm: () => {
@@ -119,11 +147,14 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
                     '/check-sheet-pengiriman',
                     {
                         minggu_mulai: mingguTerpilih.mulai,
-                        divisi_id: divisiTerpilih.divisi_id,
+                        targets: sheetTerpilih.map((s) => ({
+                            check_sheet_id: s.check_sheet_id,
+                            shift: s.shift,
+                        })),
                     },
                     {
                         preserveScroll: true,
-                        onSuccess: () => setDivisiId(null),
+                        onSuccess: () => setTerpilih([]),
                         onFinish: () => setConfirmDialog(null),
                     }
                 );
@@ -177,7 +208,7 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
                                 Kirim ke Pimpinan
                             </h1>
                             <p className="hidden text-xs text-white/65 sm:block">
-                                Pilih minggu dan divisi, lalu kirim untuk diperiksa
+                                Pilih minggu dan check sheet, lalu kirim untuk diperiksa
                             </p>
                         </div>
 
@@ -233,15 +264,15 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
                                     value={mingguMulai}
                                     onChange={(e) => {
                                         setMingguMulai(e.target.value);
-                                        setDivisiId(null);
+                                        setTerpilih([]);
                                     }}
                                     className={selectClass}
                                 >
                                     {minggu.length === 0 && <option value="">Tidak ada minggu</option>}
 
                                     {minggu.map((m) => {
-                                        const total = (m.divisis ?? []).length;
-                                        const terkirim = (m.divisis ?? []).filter((d) => d.status).length;
+                                        const total = (m.sheets ?? []).length;
+                                        const terkirim = (m.sheets ?? []).filter((s) => s.status).length;
 
                                         return (
                                             <option key={m.mulai} value={m.mulai}>
@@ -254,68 +285,127 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
 
                             <p className="mt-2 text-xs leading-relaxed text-slate-500">
                                 Minggu yang melewati pergantian bulan muncul di kedua bulan,
-                                tapi tiap divisi hanya dikirim satu kali per minggu.
+                                tapi tiap check sheet hanya dikirim satu kali per minggu.
                             </p>
                         </section>
 
-                        {/* LANGKAH 2: DIVISI */}
+                        {/* LANGKAH 2: CHECK SHEET */}
                         <section className="px-5 py-5">
-                            <p className="mb-3 text-sm font-bold text-slate-800">
-                                <span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs text-white">2</span>
-                                Pilih divisi
-                            </p>
+                            <div className="mb-3 flex items-center justify-between gap-3">
+                                <p className="text-sm font-bold text-slate-800">
+                                    <span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs text-white">2</span>
+                                    Pilih check sheet
+                                </p>
+
+                                {bisaDikirim.length > 1 && (
+                                    <button
+                                        type="button"
+                                        onClick={toggleSemua}
+                                        className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 transition hover:bg-blue-50"
+                                    >
+                                        {semuaDipilih ? 'Batal pilih semua' : 'Pilih semua yang bisa dikirim'}
+                                    </button>
+                                )}
+                            </div>
 
                             {!mingguTerpilih ? (
                                 <p className="py-6 text-center text-sm text-slate-400">
                                     Tidak ada minggu pada bulan ini.
                                 </p>
+                            ) : grup.length === 0 ? (
+                                <p className="py-6 text-center text-sm text-slate-400">
+                                    Belum ada check sheet.
+                                </p>
                             ) : (
-                                <div className="space-y-2">
-                                    {(mingguTerpilih.divisis ?? []).map((d) => {
-                                        const aktif = divisiId === d.divisi_id;
-                                        const bisa = d.boleh_kirim;
+                                <div className="space-y-5">
+                                    {grup.map((g) => (
+                                        <div key={g.divisi}>
+                                            <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                                                {g.divisi}
+                                            </p>
 
-                                        return (
-                                            <button
-                                                key={d.divisi_id}
-                                                type="button"
-                                                disabled={!bisa}
-                                                onClick={() => setDivisiId(d.divisi_id)}
-                                                className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                                                    aktif
-                                                        ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100'
-                                                        : bisa
-                                                        ? 'cursor-pointer border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/40'
-                                                        : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'
-                                                }`}
-                                            >
-                                                <div className="min-w-0">
-                                                    <p className="text-sm font-bold text-slate-800">{d.divisi}</p>
+                                            <div className="space-y-2">
+                                                {g.sheets.map((s) => {
+                                                    const aktif = terpilih.includes(s.key);
+                                                    const bisa = s.boleh_kirim;
 
-                                                    {d.status === 'ditolak' && (
-                                                        <p className="mt-1 border-l-2 border-red-200 pl-2 text-xs leading-relaxed text-slate-600">
-                                                            <span className="font-bold text-red-500">Alasan ditolak:</span>{' '}
-                                                            {d.alasan_penolakan || '-'}
-                                                        </p>
-                                                    )}
+                                                    return (
+                                                        <button
+                                                            key={s.key}
+                                                            type="button"
+                                                            disabled={!bisa}
+                                                            onClick={() => toggle(s.key)}
+                                                            aria-pressed={aktif}
+                                                            className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition ${
+                                                                aktif
+                                                                    ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100'
+                                                                    : bisa
+                                                                    ? 'cursor-pointer border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/40'
+                                                                    : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'
+                                                            }`}
+                                                        >
+                                                            <span
+                                                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-white ${
+                                                                    aktif
+                                                                        ? 'border-blue-600 bg-blue-600'
+                                                                        : 'border-slate-300 bg-white'
+                                                                }`}
+                                                            >
+                                                                {aktif && (
+                                                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
+                                                                        <path d="M5 12l5 5L20 7" />
+                                                                    </svg>
+                                                                )}
+                                                            </span>
 
-                                                    {d.dikirim_pada && (
-                                                        <p className="mt-1 text-[11px] text-slate-400">
-                                                            Dikirim {d.dikirim_pada} oleh {d.dikirim_oleh || '-'}
-                                                        </p>
-                                                    )}
+                                                            <div className="min-w-0 flex-1">
+                                                                <p className="text-sm font-bold text-slate-800">
+                                                                    {s.nama}
+                                                                    {s.line && (
+                                                                        <span className="ml-2 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-bold text-indigo-600">
+                                                                            {s.line}
+                                                                        </span>
+                                                                    )}
+                                                                    {s.shift_label && (
+                                                                        <span className="ml-2 rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-bold text-violet-700">
+                                                                            {s.shift_label}
+                                                                        </span>
+                                                                    )}
+                                                                </p>
 
-                                                    {!bisa && !d.status && (
-                                                        <p className="mt-1 text-[11px] text-slate-400">
-                                                            Minggu ini belum dimulai
-                                                        </p>
-                                                    )}
-                                                </div>
+                                                                {s.nomor_dokumen && (
+                                                                    <p className="mt-0.5 text-[11px] text-slate-400">
+                                                                        {s.nomor_dokumen}
+                                                                    </p>
+                                                                )}
 
-                                                <StatusBadge status={d.status} />
-                                            </button>
-                                        );
-                                    })}
+                                                                {s.status === 'ditolak' && (
+                                                                    <p className="mt-1 border-l-2 border-red-200 pl-2 text-xs leading-relaxed text-slate-600">
+                                                                        <span className="font-bold text-red-500">Alasan ditolak:</span>{' '}
+                                                                        {s.alasan_penolakan || '-'}
+                                                                    </p>
+                                                                )}
+
+                                                                {s.dikirim_pada && (
+                                                                    <p className="mt-1 text-[11px] text-slate-400">
+                                                                        Dikirim {s.dikirim_pada} oleh {s.dikirim_oleh || '-'}
+                                                                    </p>
+                                                                )}
+
+                                                                {!bisa && !s.status && (
+                                                                    <p className="mt-1 text-[11px] text-slate-400">
+                                                                        Minggu ini belum dimulai
+                                                                    </p>
+                                                                )}
+                                                            </div>
+
+                                                            <StatusBadge status={s.status} />
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             )}
                         </section>
@@ -323,26 +413,39 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
                         {/* AKSI */}
                         <div className="flex flex-col gap-3 border-t border-slate-200/70 bg-slate-50/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                             <p className="text-xs text-slate-500">
-                                {divisiTerpilih && mingguTerpilih ? (
+                                {sheetTerpilih.length === 0 ? (
+                                    'Pilih check sheet yang akan dikirim.'
+                                ) : sheetTerpilih.length === 1 ? (
                                     <>
                                         Akan dikirim:{' '}
                                         <span className="font-bold text-slate-700">
-                                            {divisiTerpilih.divisi}
+                                            {sheetTerpilih[0].nama}
+                                            {sheetTerpilih[0].shift_label ? ` (${sheetTerpilih[0].shift_label})` : ''}
+                                        </span>
+                                        {' '}· {mingguTerpilih.label}
+                                    </>
+                                ) : (
+                                    <>
+                                        Akan dikirim:{' '}
+                                        <span className="font-bold text-slate-700">
+                                            {sheetTerpilih.length} check sheet
                                         </span>{' '}
                                         · {mingguTerpilih.label}
                                     </>
-                                ) : (
-                                    'Pilih divisi yang akan dikirim.'
                                 )}
                             </p>
 
                             <button
                                 type="button"
                                 onClick={kirim}
-                                disabled={!divisiTerpilih}
+                                disabled={sheetTerpilih.length === 0}
                                 className="cursor-pointer rounded-xl bg-gradient-to-r from-blue-600 to-indigo-700 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:from-blue-700 hover:to-indigo-800 disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                                {divisiTerpilih?.status === 'ditolak' ? 'Kirim Ulang' : 'Kirim ke Pimpinan'}
+                                {semuaUlang
+                                    ? 'Kirim Ulang'
+                                    : sheetTerpilih.length > 1
+                                    ? `Kirim ${sheetTerpilih.length} Check Sheet`
+                                    : 'Kirim ke Pimpinan'}
                             </button>
                         </div>
                     </div>
