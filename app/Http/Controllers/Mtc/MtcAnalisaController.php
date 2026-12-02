@@ -13,7 +13,7 @@ use Inertia\Inertia;
 class MtcAnalisaController extends Controller
 {
     private const FIELD = [
-        'jenis_problem', 'faktor', 'kategori_4m', 'temporary_action',
+        'jenis_problem', 'faktor', 'kategori_4m', 'temporary_action', 'cek_4m',
         'why_1', 'why_2', 'why_3', 'why_4', 'why_5', 'root_cause',
         'cm_what', 'cm_why', 'cm_where', 'cm_when', 'cm_who', 'cm_how',
         'pic_followup', 'target_selesai', 'evaluasi', 'hasil',
@@ -92,27 +92,39 @@ class MtcAnalisaController extends Controller
         abort_unless($rrf->status === 'terverifikasi', 404);
 
         $data = $request->validate([
-            'jenis_problem'    => ['nullable', Rule::in(['baru', 'berulang'])],
-            'faktor'           => ['nullable', Rule::in(['internal', 'eksternal'])],
-            'kategori_4m'      => ['nullable', Rule::in(['man', 'machine', 'material', 'method', 'environment'])],
-            'temporary_action' => ['nullable', 'string', 'max:2000'],
-            'why_1'            => ['nullable', 'string', 'max:1000'],
-            'why_2'            => ['nullable', 'string', 'max:1000'],
-            'why_3'            => ['nullable', 'string', 'max:1000'],
-            'why_4'            => ['nullable', 'string', 'max:1000'],
-            'why_5'            => ['nullable', 'string', 'max:1000'],
-            'root_cause'       => ['nullable', 'string', 'max:2000'],
-            'cm_what'          => ['nullable', 'string', 'max:1000'],
-            'cm_why'           => ['nullable', 'string', 'max:1000'],
-            'cm_where'         => ['nullable', 'string', 'max:1000'],
-            'cm_when'          => ['nullable', 'string', 'max:1000'],
-            'cm_who'           => ['nullable', 'string', 'max:1000'],
-            'cm_how'           => ['nullable', 'string', 'max:1000'],
-            'pic_followup'     => ['nullable', 'string', 'max:255'],
-            'target_selesai'   => ['nullable', 'date'],
-            'evaluasi'         => ['nullable', 'string', 'max:2000'],
-            'hasil'            => ['nullable', Rule::in(['efektif', 'belum_efektif'])],
+            'jenis_problem'     => ['nullable', Rule::in(['baru', 'berulang'])],
+            'faktor'            => ['nullable', Rule::in(['internal', 'eksternal'])],
+            'kategori_4m'       => ['nullable', Rule::in(['man', 'machine', 'material', 'method', 'environment'])],
+            'temporary_action'  => ['nullable', 'string', 'max:2000'],
+            'cek_4m'            => ['nullable', 'array', 'max:20'],
+            'cek_4m.*.kategori' => ['nullable', Rule::in(['man', 'machine', 'material', 'method', 'environment'])],
+            'cek_4m.*.potensi'  => ['nullable', 'string', 'max:255'],
+            'cek_4m.*.std'      => ['nullable', 'string', 'max:255'],
+            'cek_4m.*.act'      => ['nullable', 'string', 'max:255'],
+            'cek_4m.*.hasil'    => ['nullable', Rule::in(['O', 'X'])],
+            'why_1'             => ['nullable', 'string', 'max:1000'],
+            'why_2'             => ['nullable', 'string', 'max:1000'],
+            'why_3'             => ['nullable', 'string', 'max:1000'],
+            'why_4'             => ['nullable', 'string', 'max:1000'],
+            'why_5'             => ['nullable', 'string', 'max:1000'],
+            'root_cause'        => ['nullable', 'string', 'max:2000'],
+            'cm_what'           => ['nullable', 'string', 'max:1000'],
+            'cm_why'            => ['nullable', 'string', 'max:1000'],
+            'cm_where'          => ['nullable', 'string', 'max:1000'],
+            'cm_when'           => ['nullable', 'string', 'max:1000'],
+            'cm_who'            => ['nullable', 'string', 'max:1000'],
+            'cm_how'            => ['nullable', 'string', 'max:1000'],
+            'pic_followup'      => ['nullable', 'string', 'max:255'],
+            'target_selesai'    => ['nullable', 'date'],
+            'evaluasi'          => ['nullable', 'string', 'max:2000'],
+            'hasil'             => ['nullable', Rule::in(['efektif', 'belum_efektif'])],
         ]);
+
+        // Baris 4M tanpa "potensi problem" dibuang.
+        $data['cek_4m'] = collect($data['cek_4m'] ?? [])
+            ->filter(fn ($r) => filled($r['potensi'] ?? null))
+            ->values()
+            ->all();
 
         $analisa = RrfAnalysis::firstOrNew(['rrf_id' => $rrf->id]);
 
@@ -137,5 +149,17 @@ class MtcAnalisaController extends Controller
                 'tahun' => $mulai->year,
             ])
             ->with('success', 'Analisa berhasil disimpan.');
+    }
+
+    /** Admin: hapus analisa satu RRF (form kembali kosong). */
+    public function hapus(Request $request, Rrf $rrf)
+    {
+        abort_unless($request->user()?->role === 'admin', 403);
+        abort_unless($rrf->status === 'terverifikasi', 404);
+
+        RrfAnalysis::where('rrf_id', $rrf->id)->delete();
+
+        return redirect('/mtc/laporan/analisa/' . $rrf->id)
+            ->with('success', 'Analisa berhasil dihapus.');
     }
 }

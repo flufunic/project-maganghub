@@ -32,6 +32,7 @@ use App\Http\Controllers\PreventifChecksheetController;
 use App\Http\Controllers\Mtc\MtcLaporanController;
 use App\Http\Controllers\Mtc\MtcTargetController;
 use App\Http\Controllers\Mtc\MtcAnalisaController;
+use App\Http\Controllers\Mtc\MtcLaporanExportController;
 
 /*
 |--------------------------------------------------------------------------
@@ -847,6 +848,13 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
         Route::get('/analisa/{rrf}', [MtcAnalisaController::class, 'show'])
             ->whereNumber('rrf')
             ->name('analisa');
+
+        Route::get('/export', [MtcLaporanExportController::class, 'laporan'])
+            ->name('export');
+
+        Route::get('/analisa/{rrf}/export', [MtcLaporanExportController::class, 'penanganan'])
+            ->whereNumber('rrf')
+            ->name('analisa.export');
     });
 
 // Target dan analisa (simpan) - Admin saja
@@ -861,6 +869,9 @@ Route::middleware(['auth', 'role:admin'])
         Route::put('/analisa/{rrf}', [MtcAnalisaController::class, 'simpan'])
             ->whereNumber('rrf')
             ->name('analisa.simpan');
+        Route::delete('/analisa/{rrf}', [MtcAnalisaController::class, 'hapus'])
+            ->whereNumber('rrf')
+            ->name('analisa.hapus');
     });
 
 // Notifikasi RRF untuk Admin dan Pimpinan Maintenance

@@ -11,7 +11,7 @@ class RrfAnalysis extends Model
 
     protected $fillable = [
         'rrf_id',
-        'jenis_problem', 'faktor', 'kategori_4m', 'temporary_action',
+        'jenis_problem', 'faktor', 'kategori_4m', 'temporary_action', 'cek_4m',
         'why_1', 'why_2', 'why_3', 'why_4', 'why_5', 'root_cause',
         'cm_what', 'cm_why', 'cm_where', 'cm_when', 'cm_who', 'cm_how',
         'pic_followup', 'target_selesai', 'evaluasi', 'hasil',
@@ -19,5 +19,6 @@ class RrfAnalysis extends Model
 
     protected $casts = [
         'target_selesai' => 'date',
+        'cek_4m'         => 'array',
     ];
 }

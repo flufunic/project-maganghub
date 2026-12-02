@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { AlertTriangle, ArrowLeft, Save, Search } from 'lucide-react';
-
+import { AlertTriangle, ArrowLeft, FileSpreadsheet, Plus, Save, Search, Trash2 } from 'lucide-react';
 
 import ProduksiLayout from '../../../Components/ProduksiLayout';
 
@@ -14,6 +13,7 @@ const JENIS = [['baru', 'Baru'], ['berulang', 'Berulang']];
 const FAKTOR = [['internal', 'Internal'], ['eksternal', 'Eksternal']];
 const M4 = [['man', 'Man'], ['machine', 'Machine'], ['material', 'Material'], ['method', 'Method'], ['environment', 'Environment']];
 const HASIL = [['efektif', 'Efektif'], ['belum_efektif', 'Belum efektif']];
+const CEK_KOSONG = { kategori: '', potensi: '', std: '', act: '', hasil: '' };
 
 const CM = [
     ['cm_what', 'What (apa yang dilakukan)'],
@@ -24,8 +24,18 @@ const CM = [
     ['cm_how', 'How (bagaimana)'],
 ];
 
-/** Modal konfirmasi "Apakah Anda yakin?" */
-function KonfirmasiModal({ open, judul, pesan, teksYa = 'Ya, simpan', loading, onYa, onBatal }) {
+/** Modal konfirmasi "Apakah Anda yakin?" (mode `bahaya` = merah, untuk hapus) */
+function KonfirmasiModal({
+    open,
+    judul,
+    pesan,
+    teksYa = 'Ya, simpan',
+    teksLoading = 'Menyimpan...',
+    bahaya = false,
+    loading,
+    onYa,
+    onBatal,
+}) {
     useEffect(() => {
         if (!open) return undefined;
 
@@ -54,7 +64,11 @@ function KonfirmasiModal({ open, judul, pesan, teksYa = 'Ya, simpan', loading, o
                 className="w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-2xl shadow-slate-950/30"
             >
                 <div className="px-6 pb-5 pt-8 text-center">
-                    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg shadow-blue-300/50">
+                    <div
+                        className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-lg ${
+                            bahaya ? 'from-rose-500 to-red-600 shadow-rose-300/50' : 'from-blue-500 to-indigo-600 shadow-blue-300/50'
+                        }`}
+                    >
                         <AlertTriangle className="h-7 w-7" />
                     </div>
 
@@ -81,10 +95,12 @@ function KonfirmasiModal({ open, judul, pesan, teksYa = 'Ya, simpan', loading, o
                         type="button"
                         onClick={onYa}
                         disabled={loading}
-                        className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition hover:-translate-y-0.5 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0"
+                        className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r px-4 py-2.5 text-sm font-semibold text-white shadow-md transition hover:-translate-y-0.5 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0 ${
+                            bahaya ? 'from-rose-600 to-red-600 shadow-rose-500/30' : 'from-blue-600 to-indigo-600 shadow-blue-500/30'
+                        }`}
                     >
                         {loading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
-                        {loading ? 'Menyimpan...' : teksYa}
+                        {loading ? teksLoading : teksYa}
                     </button>
                 </div>
             </div>
@@ -148,15 +164,22 @@ const Info = ({ label, value }) => (
 
 export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
     const [konfirmasi, setKonfirmasi] = useState(false);
+    const [hapusModal, setHapusModal] = useState(false);
+    const [menghapus, setMenghapus] = useState(false);
 
     const form = useForm({
         ...Object.fromEntries(Object.entries(analisa).map(([k, v]) => [k, v ?? ''])),
         // Belum pernah diisi: sarankan Baru/Berulang dari riwayat mesin
         jenis_problem: analisa.jenis_problem ?? (ada ? '' : pernah > 0 ? 'berulang' : 'baru'),
+        cek_4m: Array.isArray(analisa.cek_4m) ? analisa.cek_4m : [],
     });
 
     const { data, setData, errors } = form;
     const set = (k) => (e) => setData(k, e.target.value);
+
+    const ubahCek = (i, k, v) => setData('cek_4m', data.cek_4m.map((r, idx) => (idx === i ? { ...r, [k]: v } : r)));
+    const tambahCek = () => setData('cek_4m', [...data.cek_4m, { ...CEK_KOSONG }]);
+    const hapusCek = (i) => setData('cek_4m', data.cek_4m.filter((_, idx) => idx !== i));
 
     // Submit form -> tampilkan modal konfirmasi dulu
     const simpan = (e) => {
@@ -168,19 +191,29 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
     const kirim = () => {
         form.put(`/mtc/laporan/analisa/${rrf.id}`, {
             preserveScroll: true,
-            onSuccess: () => {
-                // bulan & tahun diambil dari tanggal RRF (format d/m/Y), supaya
-                // Laporan terbuka di periode yang benar
-                const m = String(rrf.tanggal ?? '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
+            onFinish: () => setKonfirmasi(false),
+        });
+    };
 
-                router.visit('/mtc/laporan', {
-                    data: {
-                        tab: 'activity',
-                        ...(m ? { bulan: Number(m[2]), tahun: m[3] } : {}),
-                    },
+    // Klik "Ya, hapus" -> hapus di server, lalu kosongkan form.
+    // Inertia memakai ulang komponen yang sama setelah redirect, jadi state
+    // form tidak otomatis reset; kosongkan manual setelah berhasil.
+    const hapus = () => {
+        router.delete(`/mtc/laporan/analisa/${rrf.id}`, {
+            preserveScroll: true,
+            onStart: () => setMenghapus(true),
+            onSuccess: () => {
+                form.clearErrors();
+                form.setData({
+                    ...Object.fromEntries(Object.keys(analisa).map((k) => [k, ''])),
+                    jenis_problem: pernah > 0 ? 'berulang' : 'baru',
+                    cek_4m: [],
                 });
             },
-            onFinish: () => setKonfirmasi(false),
+            onFinish: () => {
+                setMenghapus(false);
+                setHapusModal(false);
+            },
         });
     };
 
@@ -204,12 +237,22 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                         </div>
                     </div>
 
-                    <Link
-                        href="/mtc/laporan"
-                        className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                    >
-                        <ArrowLeft className="h-4 w-4" /> Laporan
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {ada && (
+                            <a
+                                href={`/mtc/laporan/analisa/${rrf.id}/export`}
+                                className="inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                            >
+                                <FileSpreadsheet className="h-4 w-4" /> Export Report Penanganan
+                            </a>
+                        )}
+                        <Link
+                            href="/mtc/laporan"
+                            className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                        >
+                            <ArrowLeft className="h-4 w-4" /> Laporan
+                        </Link>
+                    </div>
                 </section>
 
                 {/* DATA RRF */}
@@ -280,6 +323,52 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                     </Field>
                 </Seksi>
 
+                {/* CEK 4M */}
+                <Seksi judul="Analisa 4M (Standard vs Actual)" deskripsi="Periksa tiap faktor: apa standarnya, apa kondisi aktual, dan hasil cek di lapangan (O = sesuai, X = tidak sesuai).">
+                    {data.cek_4m.length === 0 && <p className="text-xs text-slate-400">Belum ada baris. Klik "Tambah baris".</p>}
+
+                    {data.cek_4m.map((r, i) => (
+                        <div key={i} className="grid gap-2 rounded-xl border border-slate-100 bg-slate-50/60 p-3 sm:grid-cols-[130px_1fr_1fr_1fr_90px_auto] sm:items-center">
+                            <select value={r.kategori ?? ''} onChange={(e) => ubahCek(i, 'kategori', e.target.value)} disabled={!bisaEdit} className={inputCls}>
+                                <option value="">4M...</option>
+                                {M4.map(([k, l]) => (
+                                    <option key={k} value={k}>{l}</option>
+                                ))}
+                            </select>
+                            <input placeholder="Potensi problem" value={r.potensi ?? ''} onChange={(e) => ubahCek(i, 'potensi', e.target.value)} disabled={!bisaEdit} className={inputCls} />
+                            <input placeholder="Std" value={r.std ?? ''} onChange={(e) => ubahCek(i, 'std', e.target.value)} disabled={!bisaEdit} className={inputCls} />
+                            <input placeholder="Act" value={r.act ?? ''} onChange={(e) => ubahCek(i, 'act', e.target.value)} disabled={!bisaEdit} className={inputCls} />
+                            <select value={r.hasil ?? ''} onChange={(e) => ubahCek(i, 'hasil', e.target.value)} disabled={!bisaEdit} className={inputCls}>
+                                <option value="">Hasil</option>
+                                <option value="O">O</option>
+                                <option value="X">X</option>
+                            </select>
+                            {bisaEdit && (
+                                <button
+                                    type="button"
+                                    onClick={() => hapusCek(i)}
+                                    aria-label="Hapus baris"
+                                    className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-slate-300 transition hover:bg-rose-50 hover:text-rose-600"
+                                >
+                                    <Trash2 className="h-4 w-4" />
+                                </button>
+                            )}
+                        </div>
+                    ))}
+
+                    {errors.cek_4m && <p className="text-xs font-medium text-rose-600">{errors.cek_4m}</p>}
+
+                    {bisaEdit && data.cek_4m.length < 20 && (
+                        <button
+                            type="button"
+                            onClick={tambahCek}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700"
+                        >
+                            <Plus className="h-3.5 w-3.5" /> Tambah baris
+                        </button>
+                    )}
+                </Seksi>
+
                 {/* 5W+1H */}
                 <Seksi judul="Countermeasure 5W + 1H" deskripsi="Tindakan perbaikan permanen untuk mencegah problem berulang.">
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -310,10 +399,23 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                 </Seksi>
 
                 {bisaEdit && (
-                    <div className={`${card} sticky bottom-3 z-30 flex justify-end p-3.5 shadow-xl shadow-slate-900/10`}>
+                    <div className={`${card} sticky bottom-3 z-30 flex items-center justify-between gap-3 p-3.5 shadow-xl shadow-slate-900/10`}>
+                        {ada ? (
+                            <button
+                                type="button"
+                                onClick={() => setHapusModal(true)}
+                                disabled={form.processing || menghapus}
+                                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                <Trash2 className="h-4 w-4" /> Hapus analisa
+                            </button>
+                        ) : (
+                            <span />
+                        )}
+
                         <button
                             type="submit"
-                            disabled={form.processing}
+                            disabled={form.processing || menghapus}
                             className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <Save className="h-4 w-4" />
@@ -323,6 +425,7 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                 )}
             </form>
 
+            {/* Konfirmasi simpan */}
             <KonfirmasiModal
                 open={konfirmasi}
                 judul={ada ? 'Simpan perubahan analisa?' : 'Simpan analisa?'}
@@ -330,6 +433,19 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                 loading={form.processing}
                 onYa={kirim}
                 onBatal={() => setKonfirmasi(false)}
+            />
+
+            {/* Konfirmasi hapus */}
+            <KonfirmasiModal
+                open={hapusModal}
+                bahaya
+                judul="Hapus analisa?"
+                pesan={`Seluruh isi analisa untuk ${rrf.rrf_no ?? 'RRF ini'} akan dihapus dan form kembali kosong. Tindakan ini tidak bisa dibatalkan.`}
+                teksYa="Ya, hapus"
+                teksLoading="Menghapus..."
+                loading={menghapus}
+                onYa={hapus}
+                onBatal={() => setHapusModal(false)}
             />
         </ProduksiLayout>
     );
