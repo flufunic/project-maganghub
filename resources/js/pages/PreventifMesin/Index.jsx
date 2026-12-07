@@ -1699,7 +1699,7 @@ export default function Index({
                                     className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3.5 text-xs font-semibold text-violet-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-violet-100 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
                                 >
                                     <Icon type="copy" className="h-4 w-4" />
-                                    Samakan bulan lalu
+                                    Salin bulan lalu
                                 </button>
 
                                 <a
@@ -1707,7 +1707,6 @@ export default function Index({
                                     className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-emerald-100 active:translate-y-0"
                                 >
                                     <Icon type="download" className="h-4 w-4" />
-                                    Excel
                                 </a>
 
                                 <Link
@@ -2182,7 +2181,7 @@ export default function Index({
 
                         <div className="min-w-0 flex-1">
                             <p className="text-sm font-bold text-slate-800">
-                                Samakan dengan {labelBulanLalu}
+                                Salin {labelBulanLalu}
                             </p>
                             <p className="mt-0.5 text-xs text-slate-500">
                                 {bulk.phase}

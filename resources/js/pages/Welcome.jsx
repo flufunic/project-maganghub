@@ -77,6 +77,8 @@ const ICON_REFRESH = [
     'M20 20v-5h-5',
     'M5.6 15a8 8 0 0013.9 2M18.4 9A8 8 0 004.5 7',
 ];
+const ICON_EXPAND = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
+const ICON_COMPRESS = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
 
 /* ------------------------------------------------------------------
 | MONITORING (aplikasi lain, satu server, beda port)
@@ -92,7 +94,7 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'];
 // "selesai" lewat postMessage. Setelah itu dashboard lanjut ke slide pertama.
 const MONITORING_DONE_EVENT = 'giora:done';
 // Pengaman: kalau sinyal tidak pernah datang, pindah juga setelah sekian detik.
-const MONITORING_MAX_SECONDS = 900;
+const MONITORING_MAX_SECONDS = 60;
 
 function buildMonitoringUrl() {
     if (typeof window === 'undefined') return MONITORING_FALLBACK;
@@ -492,6 +494,7 @@ export default function Welcome({
     const [isPlaying, setIsPlaying] = useState(true);
     const [showTable, setShowTable] = useState(false);
     const [monitoringReload, setMonitoringReload] = useState(0);
+    const [isFullscreen, setIsFullscreen] = useState(false);
 
     const slides = SLIDES;
     const slide = slides[slideIndex] ?? slides[0];
@@ -508,6 +511,23 @@ export default function Welcome({
 
     const goToSection = (id) =>
         setSlideIndex(Math.max(0, slides.findIndex((s) => s.section === id)));
+
+    // Layar penuh: sinkron juga kalau keluar lewat tombol Esc
+    useEffect(() => {
+        const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+
+        document.addEventListener('fullscreenchange', onChange);
+
+        return () => document.removeEventListener('fullscreenchange', onChange);
+    }, []);
+
+    const toggleFullscreen = () => {
+        if (document.fullscreenElement) {
+            document.exitFullscreen?.();
+        } else {
+            document.documentElement.requestFullscreen?.().catch(() => {});
+        }
+    };
 
     useEffect(() => {
         if (!autoRunning) return undefined;
@@ -1079,8 +1099,39 @@ export default function Welcome({
                                     strokeWidth={2.2}
                                     className="h-3.5 w-3.5"
                                 />
-                                <span className="hidden sm:inline">{isPlaying ? 'Jeda' : 'Putar'}</span>
                             </GhostBtn>
+
+                            <GhostBtn
+                                onClick={toggleFullscreen}
+                                title={isFullscreen ? 'Keluar layar penuh (Esc)' : ''}
+                            >
+                                <Icon
+                                    d={isFullscreen ? ICON_COMPRESS : ICON_EXPAND}
+                                    className="h-3.5 w-3.5"
+                                    strokeWidth={2.2}
+                                />
+                            </GhostBtn>
+
+                            {isMonitoring && (
+                                <>
+                                    <GhostBtn
+                                        onClick={() => setMonitoringReload((k) => k + 1)}
+                                        title="Muat ulang halaman monitoring"
+                                    >
+                                        <Icon d={ICON_REFRESH} className="h-3.5 w-3.5" strokeWidth={2} />
+                                    </GhostBtn>
+
+                                    <a
+                                        href={monitoringUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        title="Buka monitoring di tab baru"
+                                        className="flex h-8 cursor-pointer items-center rounded-lg border border-white/25 bg-white px-3 text-slate-700 transition hover:bg-blue-50"
+                                    >
+                                        <Icon d={ICON_EXTERNAL} className="h-3.5 w-3.5" strokeWidth={2} />
+                                    </a>
+                                </>
+                            )}
 
                             <select
                                 value={slideDuration}
@@ -1100,7 +1151,6 @@ export default function Welcome({
                                 title="Unduh laporan lengkap (PDF)"
                             >
                                 <Icon d={ICON_DOWNLOAD} className="h-3.5 w-3.5" strokeWidth={2} />
-                                <span className="hidden sm:inline">Unduh PDF</span>
                             </GhostBtn>
 
                             <LiveClock />
@@ -1108,10 +1158,10 @@ export default function Welcome({
                             {!isLoggedIn && (
                                 <Link
                                     href="/login"
-                                    className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20"
+                                    className="flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-500 px-4 text-xs font-extrabold text-slate-900 shadow-lg shadow-amber-900/30 ring-1 ring-white/40 transition hover:brightness-110 active:scale-95"
                                 >
-                                    <Icon d={ICON_LOGIN} className="h-4 w-4" strokeWidth={2} />
-                                    <span className="hidden sm:inline">Login</span>
+                                    <Icon d={ICON_LOGIN} className="h-4 w-4" strokeWidth={2.2} />
+                                    Login
                                 </Link>
                             )}
                         </div>
@@ -1130,103 +1180,109 @@ export default function Welcome({
                 </header>
 
                 {/* MAIN: satu layar, tanpa scroll di layar besar */}
-                <main className="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:px-5">
-                    {/* BAR JUDUL + FILTER */}
-                    <div className="flex shrink-0 flex-wrap items-end justify-between gap-x-4 gap-y-2">
-                        <div className="flex flex-wrap items-center gap-3">
-                            {section === 'preventif' && (
-                                <Tabs
-                                    active={activeSlide}
-                                    onChange={(id) =>
-                                        setSlideIndex(Math.max(0, slides.findIndex((s) => s.key === id)))
-                                    }
-                                    items={slides
-                                        .filter((s) => s.section === section)
-                                        .map((s) => ({ id: s.key, label: s.label }))}
-                                />
-                            )}
-
-                            <h2 className="text-lg font-black tracking-tight text-white sm:text-xl">
-                                {kpiInfo.title}
-                            </h2>
-
-                            <span className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold text-white">
-                                <Icon
-                                    d={isMonitoring ? ICON_MONITOR : ICON_CALENDAR}
-                                    className="h-3.5 w-3.5"
-                                    strokeWidth={2}
-                                />
-                                {kpiInfo.period}
-                            </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-end gap-2">
-                            {activeSlide === 'annual' && (
-                                <form onSubmit={applyFilter} className="flex flex-wrap items-end gap-2">
-                                    <Sel
-                                        id="mulai_bulan"
-                                        label="Dari"
-                                        width={100}
-                                        value={selectedAnnualStartMonth}
-                                        options={monthOptions}
-                                        onChange={(m) =>
-                                            handleAnnualStartChange(m, selectedAnnualStartYear)
+                <main
+                    className={`flex min-h-0 flex-1 flex-col gap-3 ${
+                        isMonitoring ? 'p-1.5' : 'p-3 sm:px-5'
+                    }`}
+                >
+                    {/* BAR JUDUL + FILTER (disembunyikan di slide Monitoring) */}
+                    {!isMonitoring && (
+                        <div className="flex shrink-0 flex-wrap items-end justify-between gap-x-4 gap-y-2">
+                            <div className="flex flex-wrap items-center gap-3">
+                                {section === 'preventif' && (
+                                    <Tabs
+                                        active={activeSlide}
+                                        onChange={(id) =>
+                                            setSlideIndex(
+                                                Math.max(0, slides.findIndex((s) => s.key === id))
+                                            )
                                         }
+                                        items={slides
+                                            .filter((s) => s.section === section)
+                                            .map((s) => ({ id: s.key, label: s.label }))}
                                     />
-                                    <Sel
-                                        id="mulai_tahun"
-                                        label="Tahun"
-                                        width={72}
-                                        value={selectedAnnualStartYear}
-                                        options={YEAR_OPTIONS}
-                                        onChange={(y) =>
-                                            handleAnnualStartChange(selectedAnnualStartMonth, y)
-                                        }
-                                    />
-                                    <Sel
-                                        id="selesai_bulan"
-                                        label="Sampai"
-                                        width={100}
-                                        value={selectedAnnualEndMonth}
-                                        options={monthOptions}
-                                        onChange={(m) => handleAnnualEndChange(m, selectedAnnualEndYear)}
-                                    />
-                                    <Sel
-                                        id="selesai_tahun"
-                                        label="Tahun"
-                                        width={72}
-                                        value={selectedAnnualEndYear}
-                                        options={YEAR_OPTIONS}
-                                        onChange={(y) => handleAnnualEndChange(selectedAnnualEndMonth, y)}
-                                    />
-                                    <PrimaryBtn type="submit">Tampilkan</PrimaryBtn>
-                                </form>
-                            )}
+                                )}
 
-                            {activeSlide === 'monthly' && (
-                                <form onSubmit={applyFilter} className="flex flex-wrap items-end gap-2">
-                                    <Sel
-                                        id="bulanan_bulan"
-                                        label="Bulan"
-                                        width={100}
-                                        value={selectedMonth}
-                                        options={monthOptions}
-                                        onChange={setSelectedMonth}
-                                    />
-                                    <Sel
-                                        id="bulanan_tahun"
-                                        label="Tahun"
-                                        width={72}
-                                        value={selectedYear}
-                                        options={YEAR_OPTIONS}
-                                        onChange={setSelectedYear}
-                                    />
-                                    <PrimaryBtn type="submit">Tampilkan</PrimaryBtn>
-                                </form>
-                            )}
+                                <h2 className="text-lg font-black tracking-tight text-white sm:text-xl">
+                                    {kpiInfo.title}
+                                </h2>
 
-                            {section === 'checksheet' && (
-                                <>
+                                <span className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold text-white">
+                                    <Icon d={ICON_CALENDAR} className="h-3.5 w-3.5" strokeWidth={2} />
+                                    {kpiInfo.period}
+                                </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-end gap-2">
+                                {activeSlide === 'annual' && (
+                                    <form onSubmit={applyFilter} className="flex flex-wrap items-end gap-2">
+                                        <Sel
+                                            id="mulai_bulan"
+                                            label="Dari"
+                                            width={100}
+                                            value={selectedAnnualStartMonth}
+                                            options={monthOptions}
+                                            onChange={(m) =>
+                                                handleAnnualStartChange(m, selectedAnnualStartYear)
+                                            }
+                                        />
+                                        <Sel
+                                            id="mulai_tahun"
+                                            label="Tahun"
+                                            width={72}
+                                            value={selectedAnnualStartYear}
+                                            options={YEAR_OPTIONS}
+                                            onChange={(y) =>
+                                                handleAnnualStartChange(selectedAnnualStartMonth, y)
+                                            }
+                                        />
+                                        <Sel
+                                            id="selesai_bulan"
+                                            label="Sampai"
+                                            width={100}
+                                            value={selectedAnnualEndMonth}
+                                            options={monthOptions}
+                                            onChange={(m) =>
+                                                handleAnnualEndChange(m, selectedAnnualEndYear)
+                                            }
+                                        />
+                                        <Sel
+                                            id="selesai_tahun"
+                                            label="Tahun"
+                                            width={72}
+                                            value={selectedAnnualEndYear}
+                                            options={YEAR_OPTIONS}
+                                            onChange={(y) =>
+                                                handleAnnualEndChange(selectedAnnualEndMonth, y)
+                                            }
+                                        />
+                                        <PrimaryBtn type="submit">Tampilkan</PrimaryBtn>
+                                    </form>
+                                )}
+
+                                {activeSlide === 'monthly' && (
+                                    <form onSubmit={applyFilter} className="flex flex-wrap items-end gap-2">
+                                        <Sel
+                                            id="bulanan_bulan"
+                                            label="Bulan"
+                                            width={100}
+                                            value={selectedMonth}
+                                            options={monthOptions}
+                                            onChange={setSelectedMonth}
+                                        />
+                                        <Sel
+                                            id="bulanan_tahun"
+                                            label="Tahun"
+                                            width={72}
+                                            value={selectedYear}
+                                            options={YEAR_OPTIONS}
+                                            onChange={setSelectedYear}
+                                        />
+                                        <PrimaryBtn type="submit">Tampilkan</PrimaryBtn>
+                                    </form>
+                                )}
+
+                                {section === 'checksheet' && (
                                     <Sel
                                         id="cs_tahun"
                                         label="Tahun"
@@ -1238,64 +1294,39 @@ export default function Welcome({
                                             sendFilter({ tahun_checksheet: year });
                                         }}
                                     />
-                                </>
-                            )}
+                                )}
 
-                            {activeSlide === 'overhaul' && (
-                                <>
-                                    <Sel
-                                        id="oh_tahun"
-                                        label="Tahun"
-                                        width={78}
-                                        value={ohYear}
-                                        options={YEAR_OPTIONS}
-                                        onChange={(year) => {
-                                            setOhYear(year);
-                                            sendFilter({ tahun_overhaul: year });
-                                        }}
-                                    />
-                                    {isLoggedIn && (
-                                        <Link
-                                            href={`/overhaul-sc2?tahun=${ohYear}`}
-                                            className="flex h-8 items-center gap-1.5 rounded-lg border border-white/25 bg-white px-3 text-[11px] font-bold text-slate-700 transition hover:bg-blue-50"
-                                        >
-                                            <Icon d={ICON_TABLE} className="h-3.5 w-3.5" strokeWidth={2} />
-                                            Schedule
-                                        </Link>
-                                    )}
-                                </>
-                            )}
+                                {activeSlide === 'overhaul' && (
+                                    <>
+                                        <Sel
+                                            id="oh_tahun"
+                                            label="Tahun"
+                                            width={78}
+                                            value={ohYear}
+                                            options={YEAR_OPTIONS}
+                                            onChange={(year) => {
+                                                setOhYear(year);
+                                                sendFilter({ tahun_overhaul: year });
+                                            }}
+                                        />
+                                        {isLoggedIn && (
+                                            <Link
+                                                href={`/overhaul-sc2?tahun=${ohYear}`}
+                                                className="flex h-8 items-center gap-1.5 rounded-lg border border-white/25 bg-white px-3 text-[11px] font-bold text-slate-700 transition hover:bg-blue-50"
+                                            >
+                                                <Icon d={ICON_TABLE} className="h-3.5 w-3.5" strokeWidth={2} />
+                                                Schedule
+                                            </Link>
+                                        )}
+                                    </>
+                                )}
 
-                            {isMonitoring && (
-                                <>
-                                    <GhostBtn
-                                        onClick={() => setMonitoringReload((k) => k + 1)}
-                                        title="Muat ulang halaman monitoring"
-                                    >
-                                        <Icon d={ICON_REFRESH} className="h-3.5 w-3.5" strokeWidth={2} />
-                                        Muat ulang
-                                    </GhostBtn>
-                                    <a
-                                        href={monitoringUrl}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        title="Buka monitoring di tab baru"
-                                        className="flex h-8 items-center gap-1.5 rounded-lg border border-white/25 bg-white px-3 text-[11px] font-bold text-slate-700 transition hover:bg-blue-50"
-                                    >
-                                        <Icon d={ICON_EXTERNAL} className="h-3.5 w-3.5" strokeWidth={2} />
-                                        Tab baru
-                                    </a>
-                                </>
-                            )}
-
-                            {!isMonitoring && (
                                 <GhostBtn onClick={() => setShowTable(true)} title="Lihat tabel rincian">
                                     <Icon d={ICON_TABLE} className="h-3.5 w-3.5" strokeWidth={2} />
-                                    Tabel
                                 </GhostBtn>
-                            )}
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                     {/* KPI (disembunyikan di slide Monitoring supaya layar penuh) */}
                     {!isMonitoring && (
