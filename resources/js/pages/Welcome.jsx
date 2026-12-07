@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { printLaporanBulanan, printLaporanTahunan, printLaporanLengkap } from './monthlyPdf';
+import { printLaporanLengkap } from './monthlyPdf';
 import IntroLoader from './IntroLoader';
 import { KpiTile, setDivColors } from './DashKit';
 import { AnnualDashboard, MonthlyDashboard } from './PreventifCharts';
@@ -631,23 +631,6 @@ export default function Welcome({
     }));
 
     /* ---------------- PDF ---------------- */
-    const downloadMonthlyPdf = () => {
-        printLaporanBulanan({
-            namaBulan: namaBulan[Number(bulan)] || 'Bulan',
-            tahun,
-            divisiReport,
-            detail,
-            totalAct,
-            totalPlan,
-            totalJadwal,
-            warnaDivisi,
-        });
-    };
-
-    const downloadAnnualPdf = () => {
-        printLaporanTahunan({ annualReport, daftarDivisi, annualDetail, warnaDivisi });
-    };
-
     // PDF gabungan. include: 'annual' | 'monthly' | 'checksheet' | 'overhaul'
     // Tanpa argumen = semua bagian dalam satu PDF.
     const downloadPdf = (include) =>
@@ -1114,10 +1097,10 @@ export default function Welcome({
 
                             <GhostBtn
                                 onClick={() => downloadPdf()}
-                                title="Unduh semua laporan (Preventif, Check Sheet, Overhaul)"
+                                title="Unduh laporan lengkap (PDF)"
                             >
                                 <Icon d={ICON_DOWNLOAD} className="h-3.5 w-3.5" strokeWidth={2} />
-                                <span className="hidden sm:inline">PDF Semua</span>
+                                <span className="hidden sm:inline">Unduh PDF</span>
                             </GhostBtn>
 
                             <LiveClock />
@@ -1217,10 +1200,6 @@ export default function Welcome({
                                         onChange={(y) => handleAnnualEndChange(selectedAnnualEndMonth, y)}
                                     />
                                     <PrimaryBtn type="submit">Tampilkan</PrimaryBtn>
-                                    <GhostBtn onClick={downloadAnnualPdf} title="Unduh PDF">
-                                        <Icon d={ICON_DOWNLOAD} className="h-3.5 w-3.5" strokeWidth={2} />
-                                        PDF
-                                    </GhostBtn>
                                 </form>
                             )}
 
@@ -1243,10 +1222,6 @@ export default function Welcome({
                                         onChange={setSelectedYear}
                                     />
                                     <PrimaryBtn type="submit">Tampilkan</PrimaryBtn>
-                                    <GhostBtn onClick={downloadMonthlyPdf} title="Unduh PDF">
-                                        <Icon d={ICON_DOWNLOAD} className="h-3.5 w-3.5" strokeWidth={2} />
-                                        PDF
-                                    </GhostBtn>
                                 </form>
                             )}
 
@@ -1263,13 +1238,6 @@ export default function Welcome({
                                             sendFilter({ tahun_checksheet: year });
                                         }}
                                     />
-                                    <GhostBtn
-                                        onClick={() => downloadPdf(['checksheet'])}
-                                        title="Unduh PDF Check Sheet"
-                                    >
-                                        <Icon d={ICON_DOWNLOAD} className="h-3.5 w-3.5" strokeWidth={2} />
-                                        PDF
-                                    </GhostBtn>
                                 </>
                             )}
 
@@ -1286,13 +1254,6 @@ export default function Welcome({
                                             sendFilter({ tahun_overhaul: year });
                                         }}
                                     />
-                                    <GhostBtn
-                                        onClick={() => downloadPdf(['overhaul'])}
-                                        title="Unduh PDF Overhaul"
-                                    >
-                                        <Icon d={ICON_DOWNLOAD} className="h-3.5 w-3.5" strokeWidth={2} />
-                                        PDF
-                                    </GhostBtn>
                                     {isLoggedIn && (
                                         <Link
                                             href={`/overhaul-sc2?tahun=${ohYear}`}

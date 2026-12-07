@@ -12,9 +12,11 @@ use Illuminate\Support\Facades\DB;
  * Semua data dashboard Check Sheet (tahunan, Januari - Desember).
  *
  *  rutin / laporan / total : pengecekan harian, satuan MESIN-HARI
- *                            (mesin lengkap = semua item harian hari itu dicentang)
+ *                            (mesin lengkap = SEMUA item harian dalam SATU shift/grup
+ *                             (A atau B) hari itu dicentang)
  *  abn / terbuka / kpi     : abnormality (per bulan, yang masih terbuka)
- *  kwh, planact, monitoring: per tipe
+ *  kwh, planact, monitoring: per tipe, masing-masing punya 'persen_bulan'
+ *                            (array 12 nilai, null = tidak ada kewajiban)
  *
  * Hari kerja SATU sumber: CheckSheetController::petaHariKerjaTahun().
  */
@@ -35,10 +37,10 @@ class CheckSheetDashboardExtra
         ];
     }
 
-    /** Persen aman: data terlalu sedikit -> null */
+    /** Persen aman: tidak ada penyebut -> null */
     private static function persen(int $isi, int $wajib): ?float
     {
-        return $wajib >= CheckSheetController::MIN_WAJIB
+        return $wajib > 0
             ? min(100, round($isi / $wajib * 100, 1))
             : null;
     }
@@ -86,14 +88,24 @@ class CheckSheetDashboardExtra
         return [$series, array_sum($total)];
     }
 
+    /** Dari agregat [bulan => ['w' => wajib, 'i' => isi]] jadi 12 persen. */
+    private static function persenBulanDari(array $agg): array
+    {
+        return array_map(
+            fn ($m) => self::persen((int) ($agg[$m]['i'] ?? 0), (int) ($agg[$m]['w'] ?? 0)),
+            range(1, 12)
+        );
+    }
+
     // =====================================================
     // RUTIN + ABNORMALITY
     //
     // Satuan = MESIN-HARI, bukan item. Satu mesin pada satu hari kerja
-    // "lengkap" kalau semua item harian yang sudah ada hari itu dicentang.
-    //  - mesin dihitung sejak centang pertamanya di tahun itu
-    //    (mesin yang belum dipakai tidak menurunkan persen)
-    //  - hari ini tidak masuk persen, tampil terpisah (belum_hari_ini)
+    // "lengkap" kalau SEMUA item harian dalam SALAH SATU shift/grup (A atau B)
+    // yang sudah ada hari itu dicentang. Shift lain boleh kosong.
+    //  - divisi dihitung sejak bulan pertama ada centang
+    //  - "Mesin sudah dicek hari ini": penyebut = SEMUA check sheet harian
+    //  - hari ini TIDAK masuk persen, tampil terpisah (belum_hari_ini)
     //  - hanya item harian; item mingguan / bulanan tidak ikut dihitung
     // =====================================================
 
@@ -139,7 +151,7 @@ class CheckSheetDashboardExtra
             ->where('s.pakai_plan_act', 0)
             ->whereRaw("COALESCE(i.frekuensi, 'daily') = 'daily'");
 
-        // ---------- item per check sheet ----------
+        // ---------- item per check sheet, dikelompokkan per shift/grup (A, B) ----------
         $items = $dasar(
             DB::table('check_sheet_items as i')
                 ->join('check_sheets as s', 's.id', '=', 'i.check_sheet_id')
@@ -148,6 +160,7 @@ class CheckSheetDashboardExtra
         )->get([
             'i.check_sheet_id as sid',
             'i.created_at',
+            DB::raw("COALESCE(i.shift, '-') as shf"),
             's.nama_checksheet as cs',
             'd.nama_divisi as divisi',
             DB::raw("COALESCE(l.nama_line, '-') as mesin"),
@@ -157,15 +170,18 @@ class CheckSheetDashboardExtra
 
         foreach ($items as $it) {
             $sheet[$it->sid] ??= ['mesin' => $it->mesin, 'cs' => $it->cs, 'divisi' => $it->divisi, 'dibuat' => []];
-            $sheet[$it->sid]['dibuat'][] = $it->created_at ? substr((string) $it->created_at, 0, 10) : $awal;
+            $sheet[$it->sid]['dibuat'][$it->shf][] = $it->created_at ? substr((string) $it->created_at, 0, 10) : $awal;
         }
 
         foreach ($sheet as &$s) {
-            sort($s['dibuat']);
+            foreach ($s['dibuat'] as &$list) {
+                sort($list);
+            }
+            unset($list);
         }
         unset($s);
 
-        // jumlah item yang sudah ada pada tanggal $d
+        // jumlah item yang sudah ada pada tanggal $d (untuk satu shift)
         $wajibPada = function (array $dibuat, string $d): int {
             $n = 0;
 
@@ -180,7 +196,32 @@ class CheckSheetDashboardExtra
             return $n;
         };
 
-        // ---------- centang: jumlah item tercentang per check sheet per tanggal ----------
+        // Status 1 check sheet pada tanggal $t: shift/grup yang paling dekat selesai.
+        // Selesai kalau sisa = 0. null = belum ada item sama sekali pada tanggal itu.
+        $cek = function (array $s, array $isiSid, string $t) use ($wajibPada): ?array {
+            $best = null;
+
+            foreach ($s['dibuat'] as $shf => $list) {
+                $w = $wajibPada($list, $t);
+
+                if ($w === 0) {
+                    continue;
+                }
+
+                $n = min($isiSid[$t][$shf] ?? 0, $w);
+                $sisa = $w - $n;
+
+                if ($best === null
+                    || $sisa < $best['sisa']
+                    || ($sisa === $best['sisa'] && $w > $best['total'])) {
+                    $best = ['sisa' => $sisa, 'total' => $w];
+                }
+            }
+
+            return $best;
+        };
+
+        // ---------- centang: jumlah item tercentang per check sheet per tanggal per shift ----------
         $isi = [];
 
         $rows = $dasar(
@@ -190,56 +231,148 @@ class CheckSheetDashboardExtra
         )
             ->where('c.status', 1)
             ->whereBetween('c.tanggal', [$awal, $akhir])
-            ->selectRaw('i.check_sheet_id as sid, DATE(c.tanggal) as tgl, COUNT(DISTINCT c.check_sheet_item_id) as n')
-            ->groupBy('i.check_sheet_id', DB::raw('DATE(c.tanggal)'))
+            ->selectRaw("i.check_sheet_id as sid, COALESCE(i.shift, '-') as shf, DATE(c.tanggal) as tgl, COUNT(DISTINCT c.check_sheet_item_id) as n")
+            ->groupBy('i.check_sheet_id', DB::raw("COALESCE(i.shift, '-')"), DB::raw('DATE(c.tanggal)'))
             ->get();
 
         foreach ($rows as $r) {
-            $isi[$r->sid][(string) $r->tgl] = (int) $r->n;
+            $isi[$r->sid][(string) $r->tgl][$r->shf] = (int) $r->n;
         }
 
         // ---------- hitung mesin-hari per divisi per bulan ----------
         $peta = CheckSheetController::petaHariKerjaTahun($tahun);
 
-        $hariKerja = [];
+        // bulan pertama yang ada centang, per divisi (bulan sebelum itu dibiarkan kosong)
+        $mulaiDivisi = [];
 
-        foreach ($peta as $t => $k) {
-            if ($k && $t < $hariIniStr) {
-                $hariKerja[] = $t;
+        foreach ($sheet as $sid => $s) {
+            if (empty($isi[$sid])) {
+                continue;
+            }
+
+            $bln = substr(min(array_keys($isi[$sid])), 0, 7) . '-01';
+
+            if (! isset($mulaiDivisi[$s['divisi']]) || $bln < $mulaiDivisi[$s['divisi']]) {
+                $mulaiDivisi[$s['divisi']] = $bln;
             }
         }
 
-        $agg = [];            // [divisi][bulan] => ['w' => due, 'i' => lengkap]
+        // ---------- mesin KWH & Plan/Act ----------
+        // Ikut jadi penyebut. Dianggap "sudah diisi" di bulan itu kalau ada isiannya
+        // (KWH: ada pembacaan meter, Plan/Act: ada Act yang dicentang).
+        $khusus = DB::table('check_sheets as s')
+            ->join('divisis as d', 'd.id', '=', 's.divisi_id')
+            ->join('check_sheet_items as i', 'i.check_sheet_id', '=', 's.id')
+            ->whereNull('s.deleted_at')
+            ->whereNull('i.deleted_at')
+            ->where(fn ($q) => $q->where('s.pakai_actual', 1)->orWhere('s.pakai_plan_act', 1))
+            ->groupBy('s.id', 'd.nama_divisi')
+            ->get(['s.id as sid', 'd.nama_divisi as divisi', DB::raw('MIN(i.created_at) as dibuat')]);
+
+        $khIsi = [];   // [sid][bulan] => true
+
+        if ($khusus->isNotEmpty()) {
+            $khRows = DB::table('check_sheet_checklists as c')
+                ->join('check_sheet_items as i', 'i.id', '=', 'c.check_sheet_item_id')
+                ->whereNull('i.deleted_at')
+                ->whereIn('i.check_sheet_id', $khusus->pluck('sid')->all())
+                ->whereBetween('c.tanggal', [$awal, $akhir])
+                ->where(fn ($q) => $q->where('c.status', 1)->orWhereNotNull('c.actual'))
+                ->selectRaw('i.check_sheet_id as sid, MONTH(c.tanggal) as bln')
+                ->groupBy('i.check_sheet_id', DB::raw('MONTH(c.tanggal)'))
+                ->get();
+
+            foreach ($khRows as $r) {
+                $khIsi[$r->sid][(int) $r->bln] = true;
+
+                $bln = sprintf('%04d-%02d-01', $tahun, (int) $r->bln);
+                $dv = $khusus->firstWhere('sid', $r->sid)->divisi;
+
+                if (! isset($mulaiDivisi[$dv]) || $bln < $mulaiDivisi[$dv]) {
+                    $mulaiDivisi[$dv] = $bln;
+                }
+            }
+        }
+
+        $agg = [];
         $belumDipakai = 0;
+
+        // Satuan = MESIN (check sheet). Per bulan:
+        //   penyebut   = semua check sheet harian di divisi (sudah punya item di bulan itu)
+        //   pembilang  = check sheet yang SUDAH DIISI di bulan itu, yaitu minimal 1 hari kerja
+        //                di mana salah satu shift/grup (A atau B) semua itemnya tercentang.
+        $bulanAkhir = $tahun < (int) $hariIni->year ? 12 : ($tahun === (int) $hariIni->year ? $hariIni->month : 0);
 
         foreach ($sheet as $sid => $s) {
             $tk = $isi[$sid] ?? [];
 
             if (! $tk) {
                 $belumDipakai++;
+            }
 
+            $mulai = $mulaiDivisi[$s['divisi']] ?? null;
+
+            if ($mulai === null) {
                 continue;
             }
 
-            $mulai = min(array_keys($tk));
+            // bulan-bulan di mana mesin ini sudah diisi lengkap (minimal 1 hari)
+            $lengkap = [];
 
-            foreach ($hariKerja as $t) {
-                if ($t < $mulai) {
-                    continue;
-                }
-
-                $w = $wajibPada($s['dibuat'], $t);
-
-                if ($w === 0) {
+            foreach ($peta as $t => $kerja) {
+                if (! $kerja || $t < $mulai) {
                     continue;
                 }
 
                 $m = (int) substr($t, 5, 2);
 
+                if (isset($lengkap[$m])) {
+                    continue;
+                }
+
+                $c = $cek($s, $tk, $t);
+
+                if ($c !== null && $c['sisa'] === 0) {
+                    $lengkap[$m] = true;
+                }
+            }
+
+            // tanggal item paling awal di check sheet ini
+            $pertama = min(array_map(fn ($l) => $l[0], $s['dibuat']));
+
+            for ($m = (int) substr($mulai, 5, 2); $m <= $bulanAkhir; $m++) {
+                // mesin yang baru dibuat setelah bulan itu tidak ditagih
+                if ($pertama > sprintf('%04d-%02d-31', $tahun, $m)) {
+                    continue;
+                }
+
                 $agg[$s['divisi']][$m]['w'] = ($agg[$s['divisi']][$m]['w'] ?? 0) + 1;
 
-                if (($tk[$t] ?? 0) >= $w) {
+                if (isset($lengkap[$m])) {
                     $agg[$s['divisi']][$m]['i'] = ($agg[$s['divisi']][$m]['i'] ?? 0) + 1;
+                }
+            }
+        }
+
+        // mesin KWH & Plan/Act masuk penyebut dan pembilang yang sama
+        foreach ($khusus as $k) {
+            $mulai = $mulaiDivisi[$k->divisi] ?? null;
+
+            if ($mulai === null) {
+                continue;
+            }
+
+            $dibuat = $k->dibuat ? substr((string) $k->dibuat, 0, 10) : $awal;
+
+            for ($m = (int) substr($mulai, 5, 2); $m <= $bulanAkhir; $m++) {
+                if ($dibuat > sprintf('%04d-%02d-31', $tahun, $m)) {
+                    continue;
+                }
+
+                $agg[$k->divisi][$m]['w'] = ($agg[$k->divisi][$m]['w'] ?? 0) + 1;
+
+                if (isset($khIsi[$k->sid][$m])) {
+                    $agg[$k->divisi][$m]['i'] = ($agg[$k->divisi][$m]['i'] ?? 0) + 1;
                 }
             }
         }
@@ -252,30 +385,23 @@ class CheckSheetDashboardExtra
 
         if ($hariIniKerja) {
             foreach ($sheet as $sid => $s) {
-                $tk = $isi[$sid] ?? [];
+                $c = $cek($s, $isi[$sid] ?? [], $hariIniStr);
 
-                if (! $tk) {
-                    continue;
-                }
-
-                $w = $wajibPada($s['dibuat'], $hariIniStr);
-
-                if ($w === 0) {
+                if ($c === null) {
                     continue;
                 }
 
                 $mesinHariIni++;
-                $n = min($tk[$hariIniStr] ?? 0, $w);
 
-                if ($n >= $w) {
+                if ($c['sisa'] === 0) {
                     $mesinSelesai++;
                 } else {
                     $belumHariIni[] = [
                         'mesin' => $s['mesin'],
                         'checksheet' => $s['cs'],
                         'divisi' => $s['divisi'],
-                        'sisa' => $w - $n,
-                        'total' => $w,
+                        'sisa' => $c['sisa'],
+                        'total' => $c['total'],
                     ];
                 }
             }
@@ -296,9 +422,9 @@ class CheckSheetDashboardExtra
             ->groupBy(DB::raw('MONTH(a.tanggal)'), 'd.nama_divisi', DB::raw('LOWER(TRIM(a.status))'))
             ->get();
 
-        $abnDiv = [];   // [bulan][divisi] => jumlah
-        $abnSel = [];   // [bulan] => selesai
-        $abnBuka = [];  // [bulan] => belum selesai
+        $abnDiv = [];
+        $abnSel = [];
+        $abnBuka = [];
 
         foreach ($abnRows as $r) {
             $m = (int) $r->bulan;
@@ -339,6 +465,9 @@ class CheckSheetDashboardExtra
                 'abn_terbuka' => $abnBuka[$no] ?? 0,
             ];
 
+            $rowI = 0;
+            $rowW = 0;
+
             foreach ($divisiList as $dv) {
                 $w = $agg[$dv][$no]['w'] ?? 0;
                 $i = $agg[$dv][$no]['i'] ?? 0;
@@ -356,6 +485,8 @@ class CheckSheetDashboardExtra
                 $total[$dv]['target'] += $w;
                 $total[$dv]['abnormality'] += $a;
 
+                $rowI += $i;
+                $rowW += $w;
                 $allI += $i;
                 $allW += $w;
 
@@ -364,6 +495,9 @@ class CheckSheetDashboardExtra
                     $fokW += $w;
                 }
             }
+
+            // gabungan semua divisi (dipakai grafik 1 garis "Harian")
+            $row['persen_semua'] = self::persen($rowI, $rowW);
 
             $laporan[] = $row;
         }
@@ -416,7 +550,7 @@ class CheckSheetDashboardExtra
                 'bulan_fokus_no' => $fokus,
                 'bulan_fokus' => self::BULAN[$fokus],
                 'hari_ini_kerja' => $hariIniKerja,
-                'belum_hari_ini' => array_slice($belumHariIni, 0, 8),
+                'belum_hari_ini' => $belumHariIni,
                 // kompatibilitas PDF / kode lama
                 'frekuensi' => [[
                     'key' => 'daily', 'label' => 'Harian (mesin lengkap)',
@@ -457,8 +591,10 @@ class CheckSheetDashboardExtra
     // =====================================================
     // KWH / METER
     // - Konsumsi = selisih pembacaan sebelumnya (item + line sama), dibagi
-    //   jumlah hari kalau mencakup libur (Senin setelah libur bukan lonjakan).
+    //   jumlah hari kalau mencakup libur.
     // - Anomali: meter turun, hari kerja kosong berturut-turut (>= 3), lonjakan.
+    // - persen_bulan: hari kerja yang ada pembacaan / hari kerja (per meter),
+    //   hari ini tidak ditagih.
     // =====================================================
 
     private static function kwh(int $tahun): array
@@ -510,10 +646,11 @@ class CheckSheetDashboardExtra
         }
 
         $prev = [];
-        $bulanan = [];    // [mesin][bulan] => konsumsi
-        $laju = [];       // [mesin][] => ['tgl','r']
-        $info = [];       // [kunci] => ['mesin','dibuat']
-        $bacaKerja = [];  // [kunci][tgl] => true (hari kerja, bulan fokus)
+        $bulanan = [];
+        $laju = [];
+        $info = [];
+        $bacaKerja = [];
+        $bacaTahun = [];  // [kunci][tgl] => true (seluruh tahun, untuk persen_bulan)
         $anom = [];
         $hariData = 0;
 
@@ -536,6 +673,8 @@ class CheckSheetDashboardExtra
                 'mesin' => $mesin,
                 'dibuat' => $r->dibuat_item ? substr((string) $r->dibuat_item, 0, 10) : $awal,
             ];
+
+            $bacaTahun[$kunci][$tgl] = true;
 
             if ($fokus && $b === $fokus) {
                 $hariData = max($hariData, (int) substr($tgl, 8, 2));
@@ -571,6 +710,24 @@ class CheckSheetDashboardExtra
         if ($fokus) {
             foreach ($bulanan as $per) {
                 $totalFokus += $per[$fokus] ?? 0;
+            }
+        }
+
+        // ---------- persen pembacaan per bulan ----------
+        $aggBaca = [];
+
+        foreach ($bacaTahun as $k => $dibaca) {
+            foreach ($peta as $t => $kerja) {
+                if (! $kerja || $t >= $hariIniStr || $t < $info[$k]['dibuat']) {
+                    continue;
+                }
+
+                $m = (int) substr($t, 5, 2);
+                $aggBaca[$m]['w'] = ($aggBaca[$m]['w'] ?? 0) + 1;
+
+                if (isset($dibaca[$t])) {
+                    $aggBaca[$m]['i'] = ($aggBaca[$m]['i'] ?? 0) + 1;
+                }
             }
         }
 
@@ -648,9 +805,9 @@ class CheckSheetDashboardExtra
             'bulan_fokus' => $fokus ? self::BULAN[$fokus] : null,
             'total_tahun' => round($totalTahun, 1),
             'total_fokus' => round($totalFokus, 1),
-            // rata-rata per HARI KALENDER (meter tetap jalan di hari libur)
             'rata_harian' => $hariData > 0 ? round($totalFokus / $hariData, 1) : 0,
             'bulanan' => $series,
+            'persen_bulan' => self::persenBulanDari($aggBaca),
             'anomali' => array_slice($anom, 0, 10),
         ];
     }
@@ -659,6 +816,7 @@ class CheckSheetDashboardExtra
     // PLAN / ACT
     // Plan dan Act dicocokkan seperti Preventif (Plan yang bergeser tetap terhitung).
     // Plan HARI INI yang belum di-Act belum dianggap terlewat.
+    // persen_bulan: selesai / jatuh tempo, per bulan Plan.
     // =====================================================
 
     private static function planAct(int $tahun): array
@@ -803,6 +961,12 @@ class CheckSheetDashboardExtra
         $bulanan = array_values($bulanan);
         $jml = fn (string $k) => array_sum(array_column($bulanan, $k));
 
+        // persen per bulan: selesai / jatuh tempo
+        $persenBulan = array_map(fn ($b) => self::persen(
+            (int) ($b['tepat'] + $b['terlambat'] + $b['lebih_awal']),
+            max((int) ($b['jadwal'] - $b['upcoming']), 0)
+        ), $bulanan);
+
         $rs = [
             'jadwal' => $jml('jadwal'),
             'tepat' => $jml('tepat'),
@@ -822,6 +986,7 @@ class CheckSheetDashboardExtra
         return [
             'ada' => true,
             'bulanan' => $bulanan,
+            'persen_bulan' => $persenBulan,
             'ringkasan' => $rs,
             'pergeseran' => JadwalMatcher::ringkasPergeseran($pairs, [3, 7, 14], 'hari', 12),
         ];
@@ -833,6 +998,7 @@ class CheckSheetDashboardExtra
     //  - minggu yang sudah berlalu   -> wajib diinput
     //  - minggu yang sedang berjalan -> tidak ditagih
     //  - minggu sebelum item dibuat  -> diabaikan
+    // persen_bulan: minggu terisi / minggu wajib (Monitoring + BBM digabung).
     // =====================================================
 
     private static function mingguBelum($items, array $minggu, array $blocks, string $hariIniStr): array
@@ -859,6 +1025,31 @@ class CheckSheetDashboardExtra
         }
 
         return $belum;
+    }
+
+    /** Agregat per bulan: ['w' => minggu wajib, 'i' => minggu terisi] */
+    private static function mingguHitung($items, array $minggu, array $blocks, string $hariIniStr): array
+    {
+        $agg = [];
+
+        foreach ($items as $it) {
+            $dibuat = $it->created_at ? substr((string) $it->created_at, 0, 10) : '0000-00-00';
+
+            foreach ($blocks as $b) {
+                if ($b['akhir'] >= $hariIniStr || $b['akhir'] < $dibuat) {
+                    continue;
+                }
+
+                $m = $b['bulan'];
+                $agg[$m]['w'] = ($agg[$m]['w'] ?? 0) + 1;
+
+                if (($minggu[$it->id][$m][$b['week']] ?? null) !== null) {
+                    $agg[$m]['i'] = ($agg[$m]['i'] ?? 0) + 1;
+                }
+            }
+        }
+
+        return $agg;
     }
 
     private static function monitoring(int $tahun): array
@@ -934,6 +1125,18 @@ class CheckSheetDashboardExtra
 
         usort($belum, fn ($a, $b) => $b['mulai'] <=> $a['mulai']);
 
+        // ---------- persen minggu terisi per bulan ----------
+        $aMon = self::mingguHitung($mon, $mw, $blocks, $hariIniStr);
+        $aBbm = self::mingguHitung($bbm, $wb, $blocks, $hariIniStr);
+        $aggGab = [];
+
+        foreach (range(1, 12) as $m) {
+            $aggGab[$m] = [
+                'w' => ($aMon[$m]['w'] ?? 0) + ($aBbm[$m]['w'] ?? 0),
+                'i' => ($aMon[$m]['i'] ?? 0) + ($aBbm[$m]['i'] ?? 0),
+            ];
+        }
+
         // ---------- konsumsi solar ----------
         $bulananBbm = [];
         $rhFokus = 0.0;
@@ -967,6 +1170,7 @@ class CheckSheetDashboardExtra
             'ada' => true,
             'bulan_fokus' => self::BULAN[$fokus],
             'ada_bbm' => $bbm->isNotEmpty(),
+            'persen_bulan' => self::persenBulanDari($aggGab),
             'kpi' => [
                 'belum_total' => count($belum),
                 'konsumsi_fokus' => round($konsFokus, 1),

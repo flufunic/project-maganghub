@@ -31,17 +31,7 @@ class CheckSheetController extends Controller
     // Halaman kelola check sheet sekarang ada di Master Data
     private const URL_MASTER = '/master/divisi';
 
-    public const MIN_WAJIB = 5;
-
-    // Libur nasional / cuti bersama / shutdown (YYYY-MM-DD). Isi sendiri.
-    private const LIBUR_PAKSA = [
-        '2026-01-01',
-        '2026-08-17',
-        '2026-12-25',
-    ];
-
-    // Sabtu/Minggu yang tetap masuk kerja (YYYY-MM-DD)
-    private const KERJA_PAKSA = [];
+    public const MIN_WAJIB = 1;
 
     // Sabtu/Minggu otomatis dianggap hari kerja kalau ada >= sekian centang
     private const AMBANG_WEEKEND = 5;
@@ -60,25 +50,18 @@ class CheckSheetController extends Controller
     //  - Sheet tanpa centang sama sekali di bulan fokus = "tidak aktif".
     // =====================================================
 
+        // Libur tetap tiap tahun (MM-DD). Selain ini, hari tanpa pengisian = libur.
+    private const LIBUR_TETAP = ['01-01', '12-25'];
+
     public static function hariKerjaDefault(Carbon $d): bool
     {
-        $t = $d->toDateString();
-
-        if (in_array($t, self::LIBUR_PAKSA, true)) {
-            return false;
-        }
-
-        if (in_array($t, self::KERJA_PAKSA, true)) {
-            return true;
-        }
-
-        return ! $d->isWeekend();
+        return ! in_array($d->format('m-d'), self::LIBUR_TETAP, true);
     }
 
-    private static function petaHariKerja(string $awal, string $akhir): array
+        private static function petaHariKerja(string $awal, string $akhir): array
     {
-        // Sabtu/Minggu dengan banyak centang = hari kerja (lembur / shift weekend)
-        $ramai = DB::table('check_sheet_checklists as c')
+        // jumlah centang per tanggal (semua check sheet rutin)
+        $aktif = DB::table('check_sheet_checklists as c')
             ->join('check_sheet_items as i', 'i.id', '=', 'c.check_sheet_item_id')
             ->join('check_sheets as s', 's.id', '=', 'i.check_sheet_id')
             ->whereNull('i.deleted_at')
@@ -87,24 +70,27 @@ class CheckSheetController extends Controller
             ->where('s.pakai_plan_act', 0)
             ->where('c.status', 1)
             ->whereBetween('c.tanggal', [$awal, $akhir])
-            ->whereRaw('DAYOFWEEK(c.tanggal) IN (1, 7)')
             ->groupBy(DB::raw('DATE(c.tanggal)'))
-            ->havingRaw('COUNT(*) >= ?', [self::AMBANG_WEEKEND])
-            ->selectRaw('DATE(c.tanggal) as tgl')
-            ->pluck('tgl')
-            ->map(fn ($t) => (string) $t)
-            ->flip()
+            ->selectRaw('DATE(c.tanggal) as tgl, COUNT(*) as n')
+            ->pluck('n', 'tgl')
             ->all();
+
+        $hariIni = now()->startOfDay();
 
         $peta = [];
 
         for ($d = Carbon::parse($awal)->startOfDay(); $d->lte(Carbon::parse($akhir)); $d->addDay()) {
             $t = $d->toDateString();
+            $n = (int) ($aktif[$t] ?? 0);
 
-            $kerja = self::hariKerjaDefault($d);
-
-            if (! $kerja && $d->isWeekend() && ! in_array($t, self::LIBUR_PAKSA, true) && isset($ramai[$t])) {
-                $kerja = true;
+            if ($d->gt($hariIni)) {
+                $kerja = false;                          // belum terjadi
+            } elseif (! self::hariKerjaDefault($d)) {
+                $kerja = false;                          // 1 Jan / 25 Des
+            } elseif ($d->isWeekend()) {
+                $kerja = $n >= self::AMBANG_WEEKEND;     // weekend: harus ramai
+            } else {
+                $kerja = $n >= 1;                        // hari biasa: ada pengisian
             }
 
             $peta[$t] = $kerja;

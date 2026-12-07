@@ -9,7 +9,7 @@ const potong = (s, n = 80) => (s && s.length > n ? `${s.slice(0, n)}...` : s || 
 
 /* ------------------------------------------------------------------
 | CHECK SHEET: 1 SLIDE (4 panel)
-| Atas : pengecekan lengkap per bulan | abnormality per bulan
+| Atas : mesin sudah diisi per bulan (per divisi) | abnormality per bulan
 | Bawah: belum dicek hari ini | abnormality belum selesai
 ------------------------------------------------------------------ */
 export function CheckSheetRingkas({ divisi = [], laporan = [], rutin = {}, terbuka = [], animated }) {
@@ -54,7 +54,7 @@ export function CheckSheetRingkas({ divisi = [], laporan = [], rutin = {}, terbu
     return (
         <div className="grid h-full min-h-0 grid-cols-1 gap-3 xl:grid-cols-12 xl:grid-rows-2">
             <Panel
-                title="Pengecekan Mesin Lengkap per Bulan (%)"
+                title="Mesin Sudah Diisi per Bulan (%)"
                 className="min-h-[260px] xl:col-span-7"
                 right={<Legend items={divisi.map((d, i) => ({ label: d, color: divColor(d, i) }))} />}
             >
@@ -76,15 +76,20 @@ export function CheckSheetRingkas({ divisi = [], laporan = [], rutin = {}, terbu
                 <XYChart cats={cats} series={abnSeries} stack labels="totals" animated={animated} />
             </Panel>
 
-            <Panel title="Belum Dicek Hari Ini" className="min-h-[200px] xl:col-span-6">
-                <ListBox
-                    rows={belumRows}
-                    empty={
-                        rutin.hari_ini_kerja === false
-                            ? 'Belum ada pengecekan hari ini (atau hari libur)'
-                            : 'Semua mesin sudah dicek hari ini'
-                    }
-                />
+            <Panel
+                title={`Belum Dicek Hari Ini${belumRows.length ? ` (${belumRows.length})` : ''}`}
+                className="min-h-[200px] xl:col-span-6"
+            >
+                <div className="h-full max-h-[320px] overflow-y-auto pr-1">
+                    <ListBox
+                        rows={belumRows}
+                        empty={
+                            rutin.hari_ini_kerja === false
+                                ? 'Belum ada pengecekan hari ini (atau hari libur)'
+                                : 'Semua mesin sudah dicek hari ini'
+                        }
+                    />
+                </div>
             </Panel>
 
             <Panel
