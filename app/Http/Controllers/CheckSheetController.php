@@ -17,6 +17,8 @@ use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\CheckSheetWorkbookExport;
 use App\Models\PreventifMesin;
 use App\Models\CheckSheetAbnormality;
+use App\Support\CheckSheetDashboardExtra;
+
 
 class CheckSheetController extends Controller
 {
@@ -29,179 +31,96 @@ class CheckSheetController extends Controller
     // Halaman kelola check sheet sekarang ada di Master Data
     private const URL_MASTER = '/master/divisi';
 
+    public const MIN_WAJIB = 5;
+
+    // Libur nasional / cuti bersama / shutdown (YYYY-MM-DD). Isi sendiri.
+    private const LIBUR_PAKSA = [
+        '2026-01-01',
+        '2026-08-17',
+        '2026-12-25',
+    ];
+
+    // Sabtu/Minggu yang tetap masuk kerja (YYYY-MM-DD)
+    private const KERJA_PAKSA = [];
+
+    // Sabtu/Minggu otomatis dianggap hari kerja kalau ada >= sekian centang
+    private const AMBANG_WEEKEND = 5;
+
     // =====================================================
     // DATA DASHBOARD CHECK SHEET (tahunan, Januari - Desember)
+    //
+    // Aturan hitung (supaya angka tidak menjebak):
+    //  - Hanya sheet rutin (bukan KWH, bukan Plan/Act).
+    //  - Harian   : hari kerja (Sen-Jum, bukan libur), sejak item dibuat,
+    //               hari ini BELUM dihitung.
+    //  - Mingguan : blok 7 hari yang sudah selesai (sama dengan blok di UI).
+    //  - Bulanan  : baru dihitung setelah bulan berakhir.
+    //  - Persen tidak digabung antar frekuensi.
+    //  - Kewajiban < MIN_WAJIB: persen = null (UI tampil angka mentah).
+    //  - Sheet tanpa centang sama sekali di bulan fokus = "tidak aktif".
     // =====================================================
+
+    public static function hariKerjaDefault(Carbon $d): bool
+    {
+        $t = $d->toDateString();
+
+        if (in_array($t, self::LIBUR_PAKSA, true)) {
+            return false;
+        }
+
+        if (in_array($t, self::KERJA_PAKSA, true)) {
+            return true;
+        }
+
+        return ! $d->isWeekend();
+    }
+
+    private static function petaHariKerja(string $awal, string $akhir): array
+    {
+        // Sabtu/Minggu dengan banyak centang = hari kerja (lembur / shift weekend)
+        $ramai = DB::table('check_sheet_checklists as c')
+            ->join('check_sheet_items as i', 'i.id', '=', 'c.check_sheet_item_id')
+            ->join('check_sheets as s', 's.id', '=', 'i.check_sheet_id')
+            ->whereNull('i.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->where('s.pakai_actual', 0)
+            ->where('s.pakai_plan_act', 0)
+            ->where('c.status', 1)
+            ->whereBetween('c.tanggal', [$awal, $akhir])
+            ->whereRaw('DAYOFWEEK(c.tanggal) IN (1, 7)')
+            ->groupBy(DB::raw('DATE(c.tanggal)'))
+            ->havingRaw('COUNT(*) >= ?', [self::AMBANG_WEEKEND])
+            ->selectRaw('DATE(c.tanggal) as tgl')
+            ->pluck('tgl')
+            ->map(fn ($t) => (string) $t)
+            ->flip()
+            ->all();
+
+        $peta = [];
+
+        for ($d = Carbon::parse($awal)->startOfDay(); $d->lte(Carbon::parse($akhir)); $d->addDay()) {
+            $t = $d->toDateString();
+
+            $kerja = self::hariKerjaDefault($d);
+
+            if (! $kerja && $d->isWeekend() && ! in_array($t, self::LIBUR_PAKSA, true) && isset($ramai[$t])) {
+                $kerja = true;
+            }
+
+            $peta[$t] = $kerja;
+        }
+
+        return $peta;
+    }
+
+    public static function petaHariKerjaTahun(int $tahun): array
+    {
+        return self::petaHariKerja("{$tahun}-01-01", "{$tahun}-12-31");
+    }
 
     public function dashboardData(int $tahun): array
     {
-        $tahun = max(2020, min(2040, $tahun));
-
-        $awal  = "{$tahun}-01-01";
-        $akhir = "{$tahun}-12-31";
-
-        $divisiList = DB::table('divisis as d')
-            ->whereExists(function ($q) {
-                $q->select(DB::raw(1))
-                    ->from('check_sheets as s')
-                    ->whereColumn('s.divisi_id', 'd.id')
-                    ->whereNull('s.deleted_at');
-            })
-            ->orderBy('d.id')
-            ->pluck('d.nama_divisi')
-            ->all();
-
-        if (empty($divisiList)) {
-            return [
-                'tahun'   => $tahun,
-                'divisi'  => [],
-                'laporan' => [],
-                'total'   => [],
-            ];
-        }
-
-        // ---------- 1. JUMLAH CENTANG ----------
-        $centangRows = DB::table('check_sheet_checklists as c')
-            ->join('check_sheet_items as i', 'i.id', '=', 'c.check_sheet_item_id')
-            ->join('check_sheets as s', 's.id', '=', 'i.check_sheet_id')
-            ->join('divisis as d', 'd.id', '=', 's.divisi_id')
-            ->whereNull('i.deleted_at')
-            ->whereNull('s.deleted_at')
-            ->where('c.status', 1)
-            ->whereBetween('c.tanggal', [$awal, $akhir])
-            ->whereIn('d.nama_divisi', $divisiList)
-            ->selectRaw('MONTH(c.tanggal) as bulan, d.nama_divisi as divisi, COUNT(*) as jumlah')
-            ->groupBy(DB::raw('MONTH(c.tanggal)'), 'd.nama_divisi')
-            ->get();
-
-        // ---------- 3. JUMLAH ABNORMALITY ----------
-        $abnormalRows = DB::table('check_sheet_abnormalities as a')
-            ->join('check_sheets as s', 's.id', '=', 'a.check_sheet_id')
-            ->join('divisis as d', 'd.id', '=', 's.divisi_id')
-            ->whereNull('a.deleted_at')
-            ->whereNull('s.deleted_at')
-            ->whereBetween('a.tanggal', [$awal, $akhir])
-            ->whereIn('d.nama_divisi', $divisiList)
-            ->selectRaw('MONTH(a.tanggal) as bulan, d.nama_divisi as divisi, COUNT(*) as jumlah')
-            ->groupBy(DB::raw('MONTH(a.tanggal)'), 'd.nama_divisi')
-            ->get();
-
-        // ---------- 2. TARGET ISI ----------
-        // Semua check sheet milik 1 line. Target dipisah per frekuensi:
-        //   harian   = item x jumlah hari
-        //   mingguan = item x jumlah blok minggu (7 hari) yang sudah berjalan
-        //   bulanan  = item x 1 per bulan
-        // Fallback (data lama yang line_id-nya kosong): x jumlah line divisi.
-        $jumlahLineDivisi = DB::table('lines')
-            ->selectRaw('divisi_id, COUNT(*) as jumlah')
-            ->groupBy('divisi_id')
-            ->pluck('jumlah', 'divisi_id');
-
-        $sheets = DB::table('check_sheets as s')
-            ->join('divisis as d', 'd.id', '=', 's.divisi_id')
-            ->leftJoin('check_sheet_items as i', function ($join) {
-                $join->on('i.check_sheet_id', '=', 's.id')->whereNull('i.deleted_at');
-            })
-            ->whereNull('s.deleted_at')
-            ->whereIn('d.nama_divisi', $divisiList)
-            ->selectRaw("
-                s.id, s.divisi_id, s.line_id, d.nama_divisi as divisi,
-                COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND COALESCE(i.frekuensi,'daily') = 'daily' THEN 1 ELSE 0 END), 0) as jumlah_harian,
-                COALESCE(SUM(CASE WHEN i.frekuensi = 'weekly'  THEN 1 ELSE 0 END), 0) as jumlah_mingguan,
-                COALESCE(SUM(CASE WHEN i.frekuensi = 'monthly' THEN 1 ELSE 0 END), 0) as jumlah_bulanan
-            ")
-            ->groupBy('s.id', 's.divisi_id', 's.line_id', 'd.nama_divisi')
-            ->get();
-
-        $targetHarian   = array_fill_keys($divisiList, 0);
-        $targetMingguan = array_fill_keys($divisiList, 0);
-        $targetBulanan  = array_fill_keys($divisiList, 0);
-
-        foreach ($sheets as $sheet) {
-            $line = $sheet->line_id
-                ? 1
-                : max(1, (int) ($jumlahLineDivisi[$sheet->divisi_id] ?? 1));
-
-            $targetHarian[$sheet->divisi]   += (int) $sheet->jumlah_harian   * $line;
-            $targetMingguan[$sheet->divisi] += (int) $sheet->jumlah_mingguan * $line;
-            $targetBulanan[$sheet->divisi]  += (int) $sheet->jumlah_bulanan  * $line;
-        }
-
-        // ---------- SUSUN 12 BULAN ----------
-        $laporan = [];
-
-        foreach (self::DASHBOARD_BULAN as $no => $nama) {
-            $laporan[$no] = [
-                'bulan'       => $no,
-                'nama_bulan'  => $nama,
-                'centang'     => array_fill_keys($divisiList, 0),
-                'persen'      => array_fill_keys($divisiList, null),
-                'abnormality' => array_fill_keys($divisiList, 0),
-            ];
-        }
-
-        $total = [];
-
-        foreach ($divisiList as $divisi) {
-            $total[$divisi] = [
-                'centang'     => 0,
-                'target'      => 0,
-                'persen'      => null,
-                'abnormality' => 0,
-            ];
-        }
-
-        foreach ($centangRows as $row) {
-            $laporan[(int) $row->bulan]['centang'][$row->divisi] = (int) $row->jumlah;
-            $total[$row->divisi]['centang'] += (int) $row->jumlah;
-        }
-
-        foreach ($abnormalRows as $row) {
-            $laporan[(int) $row->bulan]['abnormality'][$row->divisi] = (int) $row->jumlah;
-            $total[$row->divisi]['abnormality'] += (int) $row->jumlah;
-        }
-
-        $hariIni = now();
-
-        foreach ($laporan as $no => $bulanData) {
-            $tanggalAwal = Carbon::create($tahun, $no, 1);
-
-            if ($tanggalAwal->isAfter($hariIni)) {
-                $hari = 0;
-            } elseif ($tanggalAwal->isSameMonth($hariIni)) {
-                $hari = $hariIni->day;
-            } else {
-                $hari = $tanggalAwal->daysInMonth;
-            }
-
-            foreach ($divisiList as $divisi) {
-                $target = $targetHarian[$divisi] * $hari
-                    + $targetMingguan[$divisi] * (int) ceil($hari / 7)
-                    + $targetBulanan[$divisi] * ($hari > 0 ? 1 : 0);
-
-                if ($target > 0) {
-                    $persen = min(100, round($bulanData['centang'][$divisi] / $target * 100, 1));
-                    $laporan[$no]['persen'][$divisi] = $persen;
-                    $total[$divisi]['target'] += $target;
-                }
-            }
-        }
-
-        foreach ($divisiList as $divisi) {
-            if ($total[$divisi]['target'] > 0) {
-                $total[$divisi]['persen'] = min(
-                    100,
-                    round($total[$divisi]['centang'] / $total[$divisi]['target'] * 100, 1)
-                );
-            }
-        }
-
-        return [
-            'tahun'   => $tahun,
-            'divisi'  => $divisiList,
-            'laporan' => array_values($laporan),
-            'total'   => $total,
-        ];
+        return CheckSheetDashboardExtra::build(max(2020, min(2040, $tahun)));
     }
 
     // =====================================================

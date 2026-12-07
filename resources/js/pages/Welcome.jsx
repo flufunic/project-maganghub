@@ -4,7 +4,7 @@ import { printLaporanBulanan, printLaporanTahunan, printLaporanLengkap } from '.
 import IntroLoader from './IntroLoader';
 import { KpiTile, setDivColors } from './DashKit';
 import { AnnualDashboard, MonthlyDashboard } from './PreventifCharts';
-import { CheckSheetDashboard } from './CheckSheetChart';
+import { CheckSheetRingkas } from './CheckSheetChart';
 import { OverhaulDashboard } from './OverhaulChart';
 
 /* ------------------------------------------------------------------
@@ -62,19 +62,16 @@ const ICON_TREND = 'M3 17l6-6 4 4 8-8M14 7h7v7';
 const ICON_TABLE =
     'M3.5 10h17M9 4.5v15M15 4.5v15M5.5 4.5h13a2 2 0 012 2v11a2 2 0 01-2 2h-13a2 2 0 01-2-2v-11a2 2 0 012-2z';
 const ICON_CLOSE = 'M6 6l12 12M18 6L6 18';
-// monitor / layar
 const ICON_MONITOR = [
     'M4 5h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1z',
     'M8 21h8M12 17v4',
     'M7 12l3-3 2.5 2.5L17 8',
 ];
-// buka di tab baru
 const ICON_EXTERNAL = [
     'M14 4h6v6',
     'M20 4l-9 9',
     'M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4',
 ];
-// muat ulang
 const ICON_REFRESH = [
     'M4 4v5h5',
     'M20 20v-5h-5',
@@ -91,16 +88,12 @@ const MONITORING_HOST = '192.168.215.12'; // IP server monitoring
 const MONITORING_FALLBACK = `http://${MONITORING_HOST}:${MONITORING_PORT}${MONITORING_PATH}`;
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'];
 
-// Slide Monitoring TIDAK memakai durasi detik dari dropdown.
-// Dia jalan sesuai waktunya sendiri (Giora), lalu giora mengirim sinyal
-// "selesai" lewat postMessage. Setelah itu dashboard lanjut ke Preventif.
+// Slide Monitoring jalan sesuai waktunya sendiri (Giora), lalu mengirim sinyal
+// "selesai" lewat postMessage. Setelah itu dashboard lanjut ke slide pertama.
 const MONITORING_DONE_EVENT = 'giora:done';
 // Pengaman: kalau sinyal tidak pernah datang, pindah juga setelah sekian detik.
 const MONITORING_MAX_SECONDS = 900;
 
-// Pakai hostname yang sama dengan yang dipakai membuka dashboard ini.
-// Kalau dashboard dibuka lewat localhost / 127.0.0.1, pakai IP server,
-// karena port monitoring tidak tersedia di alamat loopback.
 function buildMonitoringUrl() {
     if (typeof window === 'undefined') return MONITORING_FALLBACK;
 
@@ -112,10 +105,7 @@ function buildMonitoringUrl() {
 
 /* ------------------------------------------------------------------
 | MENU + URUTAN SLIDE (berputar otomatis)
-| Preventif tahunan -> Preventif bulanan -> Check Sheet -> Overhaul -> Monitoring
-|
-| factor = pengali durasi slide (1 = sama dengan durasi yang dipilih,
-| 2 = dua kali lebih lama, dst).
+| Preventif (Periode, Bulanan) -> Check Sheet -> Overhaul -> Monitoring
 ------------------------------------------------------------------ */
 const SECTIONS = [
     { id: 'preventif', label: 'Preventive', icon: ICON_CHART },
@@ -125,9 +115,9 @@ const SECTIONS = [
 ];
 
 const SLIDES = [
-    { section: 'preventif', key: 'annual', factor: 1 },
-    { section: 'preventif', key: 'monthly', factor: 1 },
-    { section: 'checksheet', key: 'checksheet', factor: 1 },
+    { section: 'preventif', key: 'annual', label: 'Periode', factor: 1 },
+    { section: 'preventif', key: 'monthly', label: 'Bulanan', factor: 1 },
+    { section: 'checksheet', key: 'cs_ringkas', label: 'Check Sheet', factor: 1 },
     { section: 'overhaul', key: 'overhaul', factor: 1 },
     { section: 'monitoring', key: 'monitoring', factor: 1, waitForDone: true },
 ];
@@ -138,6 +128,7 @@ const TONE = {
     amber: '#f59e0b',
     emerald: '#10b981',
     magenta: '#f0359b',
+    red: '#ef4444',
 };
 
 /* ------------------------------------------------------------------
@@ -150,8 +141,22 @@ const YEAR_OPTIONS = YEARS.map((year) => ({ value: year, label: year }));
 const DURATION_OPTIONS = [6, 10, 15, 20, 30, 60, 120];
 const BULAN_PER_TABEL = 12;
 
-const statusText = (pct) =>
-    pct >= 100 ? 'Target tercapai' : pct >= 75 ? 'Hampir tercapai' : 'Perlu dipercepat';
+const RS_KOSONG = {
+    jadwal: 0,
+    jatuh_tempo: 0,
+    selesai: 0,
+    tepat: 0,
+    terlambat: 0,
+    lebih_awal: 0,
+    tanpa_jadwal: 0,
+    overdue: 0,
+    upcoming: 0,
+};
+
+const PG_KOSONG = { jumlah: 0, rata: 0, maks: 0, lintas: 0 };
+const KPI_CS_KOSONG = { abnormal_terbuka: 0, abnormal_total: 0, abnormal_selesai: 0 };
+
+const pctOf = (a, b) => (b > 0 ? (a / b) * 100 : 0);
 
 /* ------------------------------------------------------------------
 | CSS HALAMAN
@@ -303,8 +308,7 @@ function EmptyPanel({ text = 'Tidak ada data pada periode ini' }) {
 }
 
 /* Panel Monitoring: menampilkan halaman port 8081 di dalam dashboard.
-   Komponen ini di-mount ulang (key) setiap slide Monitoring muncul,
-   jadi halaman monitoring selalu dimuat segar. */
+   Di-mount ulang (key) setiap slide Monitoring muncul, jadi selalu segar. */
 function MonitoringPanel({ url, reloadKey }) {
     const [loaded, setLoaded] = useState(false);
 
@@ -425,11 +429,6 @@ export default function Welcome({
     bulan,
     tahun,
     detail = [],
-    totalItem = 0,
-    totalJadwal = 0,
-    totalAct = 0,
-    totalPlan = 0,
-    persentaseAct = 0,
     divisiReport = [],
     annualReport = [],
     annualDetail = [],
@@ -440,6 +439,9 @@ export default function Welcome({
     tahunSelesai,
     namaBulan = {},
     warnaDivisi = {},
+    totalAct = 0,
+    totalPlan = 0,
+    totalJadwal = 0,
     checkSheet = {
         tahun: new Date().getFullYear(),
         divisi: [],
@@ -451,9 +453,15 @@ export default function Welcome({
         bulanan: [],
         totalPlan: 0,
         totalAct: 0,
-        persentaseAct: 0,
-        jumlahMesin: 0,
     },
+    ringkasanBulanan = RS_KOSONG,
+    ringkasanPeriode = RS_KOSONG,
+    progresHarian = [],
+    terlambatBulan = [],
+    terlambatPeriode = [],
+    pergeseranBulanan = PG_KOSONG,
+    pergeseranPeriode = PG_KOSONG,
+    divisiPeriode = [],
 }) {
     setDivColors(warnaDivisi);
     const isLoggedIn = Boolean(usePage().props?.auth?.user);
@@ -485,12 +493,12 @@ export default function Welcome({
     const [showTable, setShowTable] = useState(false);
     const [monitoringReload, setMonitoringReload] = useState(0);
 
-    const slide = SLIDES[slideIndex];
+    const slides = SLIDES;
+    const slide = slides[slideIndex] ?? slides[0];
     const section = slide.section;
-    const activeSlide = slide.key; // 'annual' | 'monthly' | 'checksheet' | 'overhaul' | 'monitoring'
+    const activeSlide = slide.key; // annual | monthly | cs_ringkas | overhaul | monitoring
     const isMonitoring = activeSlide === 'monitoring';
 
-    // durasi efektif slide aktif (detik)
     const effectiveDuration = slide.waitForDone
         ? MONITORING_MAX_SECONDS
         : Number(slideDuration) * (slide.factor ?? 1);
@@ -499,19 +507,19 @@ export default function Welcome({
     const autoRunning = isPlaying && introDone && !showTable;
 
     const goToSection = (id) =>
-        setSlideIndex(Math.max(0, SLIDES.findIndex((s) => s.section === id)));
+        setSlideIndex(Math.max(0, slides.findIndex((s) => s.section === id)));
 
     useEffect(() => {
         if (!autoRunning) return undefined;
 
         const timer = setTimeout(() => {
-            setSlideIndex((current) => (current + 1) % SLIDES.length);
+            setSlideIndex((current) => (current + 1) % slides.length);
         }, effectiveDuration * 1000);
 
         return () => clearTimeout(timer);
-    }, [autoRunning, slideIndex, effectiveDuration]);
+    }, [autoRunning, slideIndex, effectiveDuration, slides.length]);
 
-    // Giora selesai sampai halaman terakhir -> lanjut ke slide berikutnya (Preventif)
+    // Giora selesai -> lanjut ke slide berikutnya
     useEffect(() => {
         if (!autoRunning) return undefined;
 
@@ -528,14 +536,14 @@ export default function Welcome({
             if (event.data?.type !== MONITORING_DONE_EVENT) return;
 
             setSlideIndex((current) =>
-                SLIDES[current].waitForDone ? (current + 1) % SLIDES.length : current
+                slides[current]?.waitForDone ? (current + 1) % slides.length : current
             );
         };
 
         window.addEventListener('message', onMessage);
 
         return () => window.removeEventListener('message', onMessage);
-    }, [autoRunning, monitoringUrl]);
+    }, [autoRunning, monitoringUrl, slides]);
 
     // Tiap slide berganti: reset animasi supaya grafik tumbuh lagi
     useEffect(() => {
@@ -663,9 +671,6 @@ export default function Welcome({
         );
 
     /* ---------------- DATA PREVENTIF ---------------- */
-    const totalForPie = totalAct + totalPlan;
-    const actPercentage = totalForPie > 0 ? (totalAct / totalForPie) * 100 : 0;
-
     const stackDivisi =
         daftarDivisi.length > 0
             ? daftarDivisi
@@ -696,41 +701,32 @@ export default function Welcome({
     /* ---------------- DATA CHECK SHEET ---------------- */
     const csDivisi = checkSheet.divisi ?? [];
     const csLaporan = checkSheet.laporan ?? [];
-    const csTotals = csDivisi.map((d) => checkSheet.total?.[d]).filter(Boolean);
-
-    const csCentang = csTotals.reduce((sum, t) => sum + Number(t.centang || 0), 0);
-    const csAbnormal = csTotals.reduce((sum, t) => sum + Number(t.abnormality || 0), 0);
-
-    const csPersenList = csTotals
-        .map((t) => t.persen)
-        .filter((v) => v !== null && v !== undefined)
-        .map(Number);
-    const csPersen = csPersenList.length
-        ? csPersenList.reduce((sum, v) => sum + v, 0) / csPersenList.length
-        : 0;
-
-    const csBulanAbnormal = csLaporan.filter((m) =>
-        csDivisi.some((d) => Number(m.abnormality?.[d] || 0) > 0)
-    ).length;
+    const csKpi = checkSheet.kpi ?? KPI_CS_KOSONG;
+    const csAbn = checkSheet.abn ?? {};
+    const csRutin = checkSheet.rutin ?? {};
+    const rk = csRutin.kpi ?? {};
 
     /* ---------------- DATA OVERHAUL ---------------- */
     const ohBulanan = overhaul.bulanan ?? [];
     const ohPlan = Number(overhaul.totalPlan || 0);
     const ohAct = Number(overhaul.totalAct || 0);
-    const ohPct = Number(overhaul.persentaseAct || 0);
-    const ohBelum = Math.max(ohPlan - ohAct, 0);
+    const ohRs = overhaul.ringkasan ?? RS_KOSONG;
 
-    /* ---------------- KPI (ikut bagian aktif) ---------------- */
+    /* ---------------- KPI (3 kartu, ikut slide aktif) ---------------- */
     const isAnnual = activeSlide === 'annual';
     const icon = (d) => <Icon d={d} className="h-5 w-5" strokeWidth={2} />;
 
     let kpiInfo;
 
     if (section === 'preventif') {
-        const jadwal = isAnnual ? annualTotalPlan : totalJadwal;
-        const act = isAnnual ? annualTotalAct : totalAct;
-        const belum = isAnnual ? Math.max(annualTotalPlan - annualTotalAct, 0) : totalPlan;
-        const pct = isAnnual ? Number(annualTotalPct) : actPercentage;
+        const rs = isAnnual ? ringkasanPeriode : ringkasanBulanan;
+        const pg = isAnnual ? pergeseranPeriode : pergeseranBulanan;
+        const pct = pctOf(rs.selesai, rs.jatuh_tempo);
+        const pctTepat = pctOf(rs.tepat, rs.jatuh_tempo);
+        const geser = rs.terlambat + rs.lebih_awal;
+        const terlama = isAnnual
+            ? (terlambatPeriode[0]?.terlama ?? 0)
+            : (terlambatBulan[0]?.hari ?? 0);
 
         kpiInfo = {
             title: 'Preventive Maintenance',
@@ -738,131 +734,139 @@ export default function Welcome({
             cards: [
                 {
                     tone: 'indigo',
-                    icon: icon(ICON_SHEET),
-                    label: 'Total jadwal',
-                    value: jadwal,
-                    hint: isAnnual
-                        ? `${annualReport.length} bulan`
-                        : `${detail.length} item`,
-                },
-                {
-                    tone: 'blue',
-                    icon: icon(ICON_CHECK),
-                    label: 'Sudah preventif',
-                    value: act,
-                    hint: `${pct.toFixed(1)}% dari jadwal`,
-                    progress: pct,
-                    ring: true,
-                },
-                {
-                    tone: 'amber',
-                    icon: icon(ICON_PENDING),
-                    label: 'Belum preventif',
-                    value: belum,
-                    hint: 'Menunggu dikerjakan',
-                    progress: jadwal > 0 ? (belum / jadwal) * 100 : 0,
-                    ring: true,
-                },
-                {
-                    tone: 'emerald',
                     icon: icon(ICON_TREND),
                     label: 'Pencapaian',
                     value: pct,
                     decimals: 1,
                     suffix: '%',
-                    hint: statusText(pct),
+                    hint:
+                        rs.jatuh_tempo > 0
+                            ? `${rs.selesai} selesai dari ${rs.jatuh_tempo} jatuh tempo`
+                            : 'Belum ada jadwal jatuh tempo',
                     progress: pct,
+                    ring: true,
+                },
+                {
+                    tone: 'emerald',
+                    icon: icon(ICON_CHECK),
+                    label: 'Tepat waktu',
+                    value: pctTepat,
+                    decimals: 1,
+                    suffix: '%',
+                    hint:
+                        geser > 0
+                            ? `${rs.tepat} tepat, ${geser} bergeser (rata-rata +${pg.rata} hari)`
+                            : `${rs.tepat} sesuai tanggal Plan`,
+                    progress: pctTepat,
+                    ring: true,
+                },
+                {
+                    tone: 'red',
+                    icon: icon(ICON_CLOSE),
+                    label: 'Terlewat (belum dikerjakan)',
+                    value: rs.overdue,
+                    hint: rs.overdue > 0 ? `Tertunda terlama ${terlama} hari` : 'Tidak ada yang tertunda',
+                    progress: pctOf(rs.overdue, rs.jatuh_tempo),
                     ring: true,
                 },
             ],
         };
     } else if (section === 'checksheet') {
+        const pTahun = rk.persen_harian;
+        const pBulan = rk.persen_bulan;
+        const tutup = csRutin.hari_ini_kerja === false;
+
         kpiInfo = {
-            title: 'Check Sheet Prediktif',
+            title: 'Check Sheet',
             period: `Januari - Desember ${csYear}`,
             cards: [
                 {
                     tone: 'indigo',
-                    icon: icon(ICON_SHEET),
-                    label: 'Terisi',
-                    value: csCentang,
-                    hint: 'Total centang',
+                    icon: icon(ICON_CHECK),
+                    label: `Pengecekan lengkap ${csYear}`,
+                    value: pTahun ?? 0,
+                    decimals: 1,
+                    suffix: '%',
+                    hint:
+                        pTahun === null || pTahun === undefined
+                            ? 'Data belum cukup untuk persen'
+                            : pBulan === null || pBulan === undefined
+                            ? 'Mesin-hari dengan semua item harian tercentang'
+                            : `${csRutin.bulan_fokus ?? 'Bulan ini'}: ${pBulan}%`,
+                    progress: pTahun ?? 0,
+                    ring: true,
                 },
                 {
                     tone: 'blue',
-                    icon: icon(ICON_CHECK),
-                    label: 'Rata-rata pengisian',
-                    value: csPersen,
-                    decimals: 1,
-                    suffix: '%',
-                    hint: 'Seluruh divisi',
-                    progress: csPersen,
-                    ring: true,
+                    icon: icon(ICON_SHEET),
+                    label: 'Mesin sudah dicek hari ini',
+                    value: rk.mesin_selesai_hari_ini ?? 0,
+                    suffix: ` / ${rk.mesin_hari_ini ?? 0}`,
+                    hint: tutup
+                        ? 'Belum ada pengecekan hari ini (atau hari libur)'
+                        : 'Semua item harian dicentang',
                 },
                 {
-                    tone: 'amber',
+                    tone: 'red',
                     icon: icon(ICON_PENDING),
-                    label: 'Abnormality',
-                    value: csAbnormal,
-                    hint: `${csBulanAbnormal} bulan ada temuan`,
-                    progress: csLaporan.length > 0 ? (csBulanAbnormal / csLaporan.length) * 100 : 0,
-                    ring: true,
-                },
-                {
-                    tone: 'emerald',
-                    icon: icon(ICON_TREND),
-                    label: 'Divisi dipantau',
-                    value: csDivisi.length,
-                    hint: csDivisi.join(', ') || '-',
+                    label: 'Abnormality belum selesai',
+                    value: csKpi.abnormal_terbuka ?? 0,
+                    hint:
+                        (csKpi.abnormal_terbuka ?? 0) > 0
+                            ? `Terlama ${csAbn.terlama ?? 0} hari · ${csKpi.abnormal_total ?? 0} temuan di ${csYear}`
+                            : `Semua selesai · ${csKpi.abnormal_total ?? 0} temuan di ${csYear}`,
                 },
             ],
         };
     } else if (section === 'monitoring') {
-        // Slide monitoring tidak memakai kartu KPI (layar penuh untuk iframe)
-        kpiInfo = {
-            title: 'Monitoring',
-            period: 'Live',
-            cards: [],
-        };
+        kpiInfo = { title: 'Monitoring', period: 'Live', cards: [] };
     } else {
+        const pct = ohRs.persen_selesai ?? 0;
+        const pctTepat = ohRs.persen_tepat ?? 0;
+        const geserOh = (ohRs.terlambat ?? 0) + (ohRs.lebih_awal ?? 0);
+
         kpiInfo = {
             title: 'Overhaul Mesin SC2',
             period: `Januari - Desember ${ohYear}`,
             cards: [
                 {
                     tone: 'indigo',
-                    icon: icon(ICON_SHEET),
-                    label: 'Total plan',
-                    value: ohPlan,
-                    hint: `${overhaul.jumlahMesin} data mesin`,
-                },
-                {
-                    tone: 'blue',
-                    icon: icon(ICON_CHECK),
-                    label: 'Sudah overhaul',
-                    value: ohAct,
-                    hint: `${ohPct.toFixed(1)}% dari plan`,
-                    progress: ohPct,
-                    ring: true,
-                },
-                {
-                    tone: 'amber',
-                    icon: icon(ICON_PENDING),
-                    label: 'Belum overhaul',
-                    value: ohBelum,
-                    hint: 'Menunggu dikerjakan',
-                    progress: ohPlan > 0 ? (ohBelum / ohPlan) * 100 : 0,
+                    icon: icon(ICON_TREND),
+                    label: 'Pencapaian',
+                    value: pct,
+                    decimals: 1,
+                    suffix: '%',
+                    hint:
+                        (ohRs.jatuh_tempo ?? 0) > 0
+                            ? `${ohRs.selesai ?? 0} selesai dari ${ohRs.jatuh_tempo} jadwal jatuh tempo`
+                            : 'Belum ada jadwal jatuh tempo',
+                    progress: pct,
                     ring: true,
                 },
                 {
                     tone: 'emerald',
-                    icon: icon(ICON_TREND),
-                    label: 'Pencapaian',
-                    value: ohPct,
+                    icon: icon(ICON_CHECK),
+                    label: 'Tepat jadwal',
+                    value: pctTepat,
                     decimals: 1,
                     suffix: '%',
-                    hint: statusText(ohPct),
-                    progress: ohPct,
+                    hint:
+                        geserOh > 0
+                            ? `${ohRs.tepat ?? 0} tepat, ${geserOh} bergeser`
+                            : `${ohRs.tepat ?? 0} sesuai minggu Plan`,
+                    progress: pctTepat,
+                    ring: true,
+                },
+                {
+                    tone: 'red',
+                    icon: icon(ICON_CLOSE),
+                    label: 'Belum terlaksana',
+                    value: ohRs.overdue ?? 0,
+                    hint:
+                        (ohRs.overdue ?? 0) > 0
+                            ? 'Perlu dijadwalkan ulang'
+                            : 'Tidak ada yang tertunda',
+                    progress: pctOf(ohRs.overdue ?? 0, ohRs.jatuh_tempo ?? 0),
                     ring: true,
                 },
             ],
@@ -958,7 +962,7 @@ export default function Welcome({
                 ])}
             />
         );
-    } else if (activeSlide === 'checksheet') {
+    } else if (activeSlide === 'cs_ringkas') {
         const nd = csDivisi.length;
         const show = (v, suf = '') => (v === null || v === undefined ? '-' : `${v}${suf}`);
 
@@ -966,46 +970,64 @@ export default function Welcome({
             <DataTable
                 groups={[
                     { label: '', span: 1 },
-                    { label: 'Terisi', span: nd },
-                    { label: 'Persentase', span: nd },
-                    { label: 'Abnormality', span: nd },
+                    { label: 'Mesin lengkap (%)', span: nd },
+                    { label: 'Abnormality', span: 2 },
                 ]}
                 columns={[
                     { label: 'Bulan', left: true },
                     ...csDivisi.map((d) => ({ label: d })),
-                    ...csDivisi.map((d) => ({ label: d })),
-                    ...csDivisi.map((d) => ({ label: d })),
+                    { label: 'Selesai' },
+                    { label: 'Belum' },
                 ]}
                 rows={csLaporan.map((m) => [
                     m.nama_bulan,
-                    ...csDivisi.map((d) => show(m.centang?.[d])),
                     ...csDivisi.map((d) => show(m.persen?.[d], '%')),
-                    ...csDivisi.map((d) => show(m.abnormality?.[d])),
+                    m.abn_selesai ?? 0,
+                    m.abn_terbuka ?? 0,
                 ])}
                 foot={[
                     `Total ${csYear}`,
-                    ...csDivisi.map((d) => show(checkSheet.total?.[d]?.centang)),
                     ...csDivisi.map((d) => show(checkSheet.total?.[d]?.persen, '%')),
-                    ...csDivisi.map((d) => show(checkSheet.total?.[d]?.abnormality)),
+                    csLaporan.reduce((s, m) => s + Number(m.abn_selesai || 0), 0),
+                    csLaporan.reduce((s, m) => s + Number(m.abn_terbuka || 0), 0),
                 ]}
             />
         );
     } else if (activeSlide === 'overhaul') {
+        const sum = (k) => ohBulanan.reduce((s, d) => s + Number(d[k] || 0), 0);
+
         drawer = (
             <DataTable
                 columns={[
                     { label: 'Bulan', left: true },
                     { label: 'Plan' },
                     { label: 'Act' },
-                    { label: 'Pencapaian' },
+                    { label: 'Tepat' },
+                    { label: 'Bergeser' },
+                    { label: 'Belum terlaksana' },
+                    { label: 'Belum waktunya' },
+                    { label: 'Tambahan' },
                 ]}
                 rows={ohBulanan.map((d) => [
                     d.nama_bulan,
                     d.plan,
                     d.act,
-                    d.plan > 0 ? `${Math.round((d.act / d.plan) * 100)}%` : '-',
+                    d.tepat ?? 0,
+                    d.geser ?? 0,
+                    d.terlewat ?? 0,
+                    d.mendatang ?? 0,
+                    d.luar ?? 0,
                 ])}
-                foot={[`Total ${ohYear}`, ohPlan, ohAct, `${overhaul.persentaseAct}%`]}
+                foot={[
+                    `Total ${ohYear}`,
+                    ohPlan,
+                    ohAct,
+                    sum('tepat'),
+                    sum('geser'),
+                    sum('terlewat'),
+                    sum('mendatang'),
+                    sum('luar'),
+                ]}
             />
         );
     }
@@ -1133,12 +1155,11 @@ export default function Welcome({
                                 <Tabs
                                     active={activeSlide}
                                     onChange={(id) =>
-                                        setSlideIndex(Math.max(0, SLIDES.findIndex((s) => s.key === id)))
+                                        setSlideIndex(Math.max(0, slides.findIndex((s) => s.key === id)))
                                     }
-                                    items={[
-                                        { id: 'annual', label: 'Periode' },
-                                        { id: 'monthly', label: 'Bulanan' },
-                                    ]}
+                                    items={slides
+                                        .filter((s) => s.section === section)
+                                        .map((s) => ({ id: s.key, label: s.label }))}
                                 />
                             )}
 
@@ -1229,7 +1250,7 @@ export default function Welcome({
                                 </form>
                             )}
 
-                            {activeSlide === 'checksheet' && (
+                            {section === 'checksheet' && (
                                 <>
                                     <Sel
                                         id="cs_tahun"
@@ -1317,7 +1338,12 @@ export default function Welcome({
 
                     {/* KPI (disembunyikan di slide Monitoring supaya layar penuh) */}
                     {!isMonitoring && (
-                        <div className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
+                        <div
+                            className="grid shrink-0 gap-3"
+                            style={{
+                                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                            }}
+                        >
                             {kpiInfo.cards.map((card, i) => (
                                 <KpiTile
                                     key={`${activeSlide}-${card.label}`}
@@ -1345,7 +1371,7 @@ export default function Welcome({
                                 <AnnualDashboard
                                     report={annualReport}
                                     stackDivisi={stackDivisi}
-                                    annualDetail={annualDetail}
+                                    divisiStat={divisiPeriode}
                                     animated={chartAnimated}
                                 />
                             ) : (
@@ -1356,20 +1382,20 @@ export default function Welcome({
                             (divisiReport.length > 0 ? (
                                 <MonthlyDashboard
                                     divisiReport={divisiReport}
-                                    detail={detail}
-                                    totalAct={totalAct}
-                                    totalPlan={totalPlan}
+                                    progres={progresHarian}
+                                    terlambat={terlambatBulan}
                                     animated={chartAnimated}
                                 />
                             ) : (
                                 <EmptyPanel text="Tidak ada jadwal pada bulan ini" />
                             ))}
 
-                        {activeSlide === 'checksheet' && (
-                            <CheckSheetDashboard
-                                laporan={csLaporan}
+                        {activeSlide === 'cs_ringkas' && (
+                            <CheckSheetRingkas
                                 divisi={csDivisi}
-                                total={checkSheet.total ?? {}}
+                                laporan={csLaporan}
+                                rutin={csRutin}
+                                terbuka={checkSheet.terbuka ?? []}
                                 animated={chartAnimated}
                             />
                         )}
@@ -1377,7 +1403,10 @@ export default function Welcome({
                         {activeSlide === 'overhaul' && (
                             <OverhaulDashboard
                                 data={ohBulanan}
-                                pct={ohPct}
+                                ringkasan={ohRs}
+                                perhatian={overhaul.perhatian ?? []}
+                                pergeseran={overhaul.pergeseran ?? PG_KOSONG}
+                                perMesin={overhaul.perMesin ?? []}
                                 animated={chartAnimated}
                             />
                         )}

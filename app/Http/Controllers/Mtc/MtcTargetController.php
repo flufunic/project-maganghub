@@ -23,7 +23,7 @@ class MtcTargetController extends Controller
 
         $ada = MtcDowntimeTarget::where('tahun', $tahun)->where('bulan', $bulan)->get()->keyBy('zona');
 
-        $baris = collect(LaporanMesinService::ZONA_DIVISI)
+        $baris = collect(LaporanMesinService::zonaDivisi())
             ->map(fn ($divisi, $zona) => [
                 'zona'         => (string) $zona,
                 'divisi'       => $divisi,
@@ -49,7 +49,7 @@ class MtcTargetController extends Controller
             'tahun'                => ['required', 'integer', 'between:2020,2100'],
             'bulan'                => ['required', 'integer', 'between:1,12'],
             'target'               => ['required', 'array'],
-            'target.*.zona'        => ['required', Rule::in(array_keys(LaporanMesinService::ZONA_DIVISI))],
+            'target.*.zona'        => ['required', Rule::in(array_keys(LaporanMesinService::zonaDivisi()))],
             'target.*.target_awal'  => ['nullable', 'integer', 'min:0', 'max:100000'],
             'target.*.target_akhir' => ['nullable', 'integer', 'min:0', 'max:100000'],
         ], [

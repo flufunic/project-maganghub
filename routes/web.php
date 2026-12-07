@@ -33,6 +33,7 @@ use App\Http\Controllers\Mtc\MtcLaporanController;
 use App\Http\Controllers\Mtc\MtcTargetController;
 use App\Http\Controllers\Mtc\MtcAnalisaController;
 use App\Http\Controllers\Mtc\MtcLaporanExportController;
+use App\Http\Controllers\Mtc\MtcWeeklyController;
 
 /*
 |--------------------------------------------------------------------------
@@ -855,6 +856,13 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
         Route::get('/analisa/{rrf}/export', [MtcLaporanExportController::class, 'penanganan'])
             ->whereNumber('rrf')
             ->name('analisa.export');
+
+        // Weekly Report: lihat + catatan (pimpinan hanya bisa isi advice, dibatasi di controller)
+        Route::get('/weekly', [MtcWeeklyController::class, 'index'])
+            ->name('weekly');
+
+        Route::post('/weekly/catatan', [MtcWeeklyController::class, 'simpanCatatan'])
+            ->name('weekly.catatan');
     });
 
 // Target dan analisa (simpan) - Admin saja
@@ -872,6 +880,12 @@ Route::middleware(['auth', 'role:admin'])
         Route::delete('/analisa/{rrf}', [MtcAnalisaController::class, 'hapus'])
             ->whereNumber('rrf')
             ->name('analisa.hapus');
+        Route::post('/weekly/setting', [MtcWeeklyController::class, 'simpanSetting'])
+            ->name('weekly.setting');
+
+        Route::post('/weekly/klasifikasi/{rrf}', [MtcWeeklyController::class, 'simpanKlasifikasi'])
+            ->whereNumber('rrf')
+            ->name('weekly.klasifikasi');
     });
 
 // Notifikasi RRF untuk Admin dan Pimpinan Maintenance

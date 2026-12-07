@@ -26,14 +26,14 @@ class MtcLaporanController extends Controller
 
         $zona = $request->filled('zona') ? LaporanMesinService::normalZona($request->input('zona')) : null;
 
-        if ($zona !== null && !array_key_exists($zona, LaporanMesinService::ZONA_DIVISI)) {
+        if ($zona !== null && !array_key_exists($zona, LaporanMesinService::zonaDivisi())) {
             $zona = null;
         }
 
         return Inertia::render('Mtc/Laporan/Index', [
             'laporan' => $service->laporanBulanan($tahun, $bulan, $zona),
             'filters' => ['tahun' => $tahun, 'bulan' => $bulan, 'zona' => $zona ?? ''],
-            'zonaOptions' => collect(LaporanMesinService::ZONA_DIVISI)
+            'zonaOptions' => collect(LaporanMesinService::zonaDivisi())
                 ->map(fn ($nama, $kode) => ['kode' => (string) $kode, 'label' => "Zona {$kode} - {$nama}"])
                 ->values(),
         ]);

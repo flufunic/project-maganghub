@@ -195,6 +195,15 @@ const TARGET_REPAIR = {
     match: (p) => mulai(p, '/mtc/laporan/target'),
 };
 
+const WEEKLY_REPORT = {
+    key: 'weekly-report',
+    href: '/mtc/laporan/weekly',
+    icon: 'laporan',
+    title: 'Weekly Report',
+    desc: 'MTTR, MTBF & efektifitas mesin',
+    match: (p) => mulai(p, '/mtc/laporan/weekly'),
+};
+
 /* ------------------------------------------------------------------
 | MENU PER ROLE
 | Tambah / ubah role cukup di sini.
@@ -230,7 +239,7 @@ const ROLES = {
                         ...MENU.rrf,
                         desc: 'Verifikasi permintaan perbaikan',
                     },
-                    { ...LAPORAN_MESIN, children: [HISTORY_MESIN, TARGET_REPAIR] },
+                    { ...LAPORAN_MESIN, children: [WEEKLY_REPORT, HISTORY_MESIN, TARGET_REPAIR] },
                 ],
             },
             {
@@ -263,7 +272,7 @@ const ROLES = {
                     MENU.overhaul,
                     MENU.joken,
                     { ...MENU.rrf, desc: 'Kelola data repair QMOS dan buat RRF Maintenance' },
-                    { ...LAPORAN_MESIN, children: [HISTORY_MESIN, TARGET_REPAIR] },
+                    { ...LAPORAN_MESIN, children: [WEEKLY_REPORT, HISTORY_MESIN, TARGET_REPAIR] },
                     MENU.sop,
                     MENU.mesin,
                 ],

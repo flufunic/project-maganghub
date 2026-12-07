@@ -44,63 +44,260 @@ class OverhaulSc2Controller extends Controller
 
     private const DISK_DOKUMEN = 'local';
 
-    // =====================================================
-    // DASHBOARD TAHUNAN
-    // Plan = jumlah kotak Plan yang dicentang per bulan  (garis)
-    // Act  = jumlah kotak Act yang dicentang per bulan   (batang)
-    // =====================================================
-
-    // Data dashboard Overhaul. Dipakai oleh PreventifMesinController@welcome (route '/').
     public function dashboardData(int $tahun): array
     {
         $tahun = max(2000, min(2100, $tahun));
 
-        // Mesin yang sudah dihapus (soft delete) tidak ikut dihitung.
-        $rows = OverhaulSchedule::query()
-            ->join(
-                'overhaul_mesins',
-                'overhaul_mesins.id',
-                '=',
-                'overhaul_schedules.overhaul_mesin_id'
-            )
-            ->whereNull('overhaul_mesins.deleted_at')
-            ->where('overhaul_schedules.tahun', $tahun)
-            ->where('overhaul_schedules.checked', true)
-            ->selectRaw('overhaul_schedules.bulan as bulan, overhaul_schedules.item as item, COUNT(*) as total')
-            ->groupBy('overhaul_schedules.bulan', 'overhaul_schedules.item')
+        // Mesin soft delete otomatis tidak ikut.
+        $mesins = OverhaulMesin::with([
+            'schedules' => fn ($q) => $q->where('tahun', $tahun),
+            'dokumens'  => fn ($q) => $q->where('tahun', $tahun),
+        ])
+            ->orderBy('no')
+            ->orderBy('id')
             ->get();
+
+        // Posisi minggu "sekarang" (1..48). Tahun lampau = semua sudah lewat.
+        $now = now();
+
+        if ($tahun < $now->year) {
+            $sekarang = 49;
+        } elseif ($tahun > $now->year) {
+            $sekarang = 0;
+        } else {
+            $sekarang = (($now->month - 1) * 4) + min(4, intdiv($now->day - 1, 7) + 1);
+        }
+
+        $singkat = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+        $pos        = fn ($s) => (((int) $s->bulan - 1) * 4) + (int) $s->minggu;
+        $bulanDari  = fn (int $p) => intdiv($p - 1, 4) + 1;
+        $label      = fn (int $p) => $singkat[$bulanDari($p) - 1] . ' M' . ((($p - 1) % 4) + 1);
+
+        $catatanDi = function ($sch, string $item, int $p) use ($pos) {
+            $s = $sch->first(fn ($x) => $x->item === $item && $pos($x) === $p);
+
+            return $s ? trim((string) $s->catatan) : '';
+        };
 
         $bulanan = [];
 
         for ($b = 1; $b <= 12; $b++) {
-            $plan = (int) ($rows->first(
-                fn ($r) => (int) $r->bulan === $b && $r->item === 'plan'
-            )->total ?? 0);
-
-            $act = (int) ($rows->first(
-                fn ($r) => (int) $r->bulan === $b && $r->item === 'act'
-            )->total ?? 0);
-
-            $bulanan[] = [
+            $bulanan[$b] = [
                 'bulan'      => $b,
                 'nama_bulan' => self::NAMA_BULAN[$b],
-                'plan'       => $plan,
-                'act'        => $act,
+                'plan'       => 0,
+                'act'        => 0,
+                'tepat'      => 0,
+                'geser'      => 0,
+                'terlewat'   => 0,
+                'mendatang'  => 0,
+                'luar'       => 0,
             ];
         }
+
+        $rs = [
+            'jadwal'       => 0,
+            'selesai'      => 0,
+            'tepat'        => 0,
+            'terlambat'    => 0,
+            'lebih_awal'   => 0,
+            'tanpa_jadwal' => 0,
+            'overdue'      => 0,
+            'upcoming'     => 0,
+        ];
+
+        $selisih   = [];
+        $lintas    = 0;
+        $perhatian = [];
+        $mendatang = [];
+        $perMesin  = [];
+
+        $dok = [
+            'total_data'            => 0,
+            'punya_dokumen'         => 0,
+            'total_file'            => 0,
+            'selesai_tanpa_dokumen' => 0,
+        ];
+
+        foreach ($mesins as $m) {
+            $sch = $m->schedules;
+
+            $plans = $sch->where('item', 'plan')->where('checked', true)->sortBy($pos)->values();
+            $acts  = $sch->where('item', 'act')->where('checked', true)->sortBy($pos)->values();
+
+            foreach ($plans as $p) {
+                $bulanan[(int) $p->bulan]['plan']++;
+            }
+
+            foreach ($acts as $a) {
+                $bulanan[(int) $a->bulan]['act']++;
+            }
+
+            if (! isset($perMesin[$m->mesin])) {
+                $perMesin[$m->mesin] = [
+                    'mesin'    => $m->mesin,
+                    'no'       => (int) $m->no,
+                    'jadwal'   => 0,
+                    'selesai'  => 0,
+                    'tepat'    => 0,
+                    'bergeser' => 0,
+                    'terlewat' => 0,
+                    'dokumen'  => 0,
+                ];
+            }
+
+            $pm = &$perMesin[$m->mesin];
+
+            foreach ($plans as $i => $p) {
+                $pp = $pos($p);
+                $bp = (int) $p->bulan;
+                $a  = $acts->get($i);
+
+                $rs['jadwal']++;
+                $pm['jadwal']++;
+
+                if ($a) {
+                    $pa = $pos($a);
+                    $d  = $pa - $pp;
+
+                    $rs['selesai']++;
+                    $pm['selesai']++;
+                    $selisih[] = $d;
+
+                    if ($d === 0) {
+                        $rs['tepat']++;
+                        $pm['tepat']++;
+                        $bulanan[$bp]['tepat']++;
+                    } else {
+                        if ($d > 0) {
+                            $rs['terlambat']++;
+                        } else {
+                            $rs['lebih_awal']++;
+                        }
+
+                        $pm['bergeser']++;
+                        $bulanan[$bp]['geser']++;
+
+                        if ($bulanDari($pa) !== $bp) {
+                            $lintas++;
+                        }
+
+                        $perhatian[] = [
+                            'mesin'   => $m->mesin,
+                            'nama'    => $m->nama,
+                            'rencana' => $label($pp),
+                            'aktual'  => $label($pa),
+                            'status'  => 'bergeser',
+                            'selisih' => $d,
+                            'catatan' => $catatanDi($sch, 'act', $pa) ?: $catatanDi($sch, 'plan', $pp),
+                        ];
+                    }
+                } elseif ($pp < $sekarang) {
+                    $rs['overdue']++;
+                    $pm['terlewat']++;
+                    $bulanan[$bp]['terlewat']++;
+
+                    $perhatian[] = [
+                        'mesin'   => $m->mesin,
+                        'nama'    => $m->nama,
+                        'rencana' => $label($pp),
+                        'aktual'  => null,
+                        'status'  => 'terlewat',
+                        'selisih' => $sekarang - $pp,
+                        'catatan' => $catatanDi($sch, 'plan', $pp),
+                    ];
+                } else {
+                    $rs['upcoming']++;
+                    $bulanan[$bp]['mendatang']++;
+
+                    $mendatang[] = [
+                        'mesin'      => $m->mesin,
+                        'nama'       => $m->nama,
+                        'rencana'    => $label($pp),
+                        'minggu_lagi' => $pp - $sekarang,
+                    ];
+                }
+            }
+
+            // Act lebih banyak dari Plan = pekerjaan tambahan di luar jadwal
+            for ($i = $plans->count(); $i < $acts->count(); $i++) {
+                $rs['tanpa_jadwal']++;
+                $bulanan[(int) $acts[$i]->bulan]['luar']++;
+            }
+
+            // Dokumen
+            $jumlahDok = $m->dokumens->count();
+            $pm['dokumen'] += $jumlahDok;
+            unset($pm);
+
+            $dok['total_data']++;
+            $dok['total_file'] += $jumlahDok;
+
+            if ($jumlahDok > 0) {
+                $dok['punya_dokumen']++;
+            } elseif ($acts->count() > 0) {
+                $dok['selesai_tanpa_dokumen']++;
+            }
+        }
+
+        $rs['jatuh_tempo']    = $rs['selesai'] + $rs['overdue'];
+        $rs['persen_selesai'] = $rs['jatuh_tempo'] > 0
+            ? round(($rs['selesai'] / $rs['jatuh_tempo']) * 100, 1)
+            : 0;
+        // Tepat waktu = dari yang SUDAH selesai (bukan dari seluruh Plan)
+        $rs['persen_tepat'] = $rs['selesai'] > 0
+            ? round(($rs['tepat'] / $rs['selesai']) * 100, 1)
+            : 0;
+        // Progres setahun penuh (termasuk jadwal yang belum waktunya)
+        $rs['persen_tahun'] = $rs['jadwal'] > 0
+            ? round(($rs['selesai'] / $rs['jadwal']) * 100, 1)
+            : 0;
+
+        $positif = array_values(array_filter($selisih, fn ($d) => $d > 0));
+        $geser   = array_values(array_filter($selisih, fn ($d) => $d !== 0));
+
+        $pergeseran = [
+            'jumlah'  => count($geser),
+            'satuan'  => 'minggu',
+            'sebaran' => [],
+            'rata'    => count($positif) > 0 ? round(array_sum($positif) / count($positif), 1) : 0,
+            'maks'    => count($positif) > 0 ? max($positif) : 0,
+            'lintas'  => $lintas,
+            'daftar'  => [],
+        ];
+
+        // Terlewat dulu, lalu yang paling jauh bergesernya
+        usort($perhatian, function ($a, $b) {
+            $pa = $a['status'] === 'terlewat' ? 0 : 1;
+            $pb = $b['status'] === 'terlewat' ? 0 : 1;
+
+            return $pa <=> $pb ?: abs($b['selisih']) <=> abs($a['selisih']);
+        });
+
+        usort($mendatang, fn ($a, $b) => $a['minggu_lagi'] <=> $b['minggu_lagi']);
+
+        $dok['persen'] = $dok['total_data'] > 0
+            ? round(($dok['punya_dokumen'] / $dok['total_data']) * 100, 1)
+            : 0;
 
         $totalPlan = array_sum(array_column($bulanan, 'plan'));
         $totalAct  = array_sum(array_column($bulanan, 'act'));
 
         return [
             'tahun'         => $tahun,
-            'bulanan'       => $bulanan,
+            'bulanan'       => array_values($bulanan),
             'totalPlan'     => $totalPlan,
             'totalAct'      => $totalAct,
-            'persentaseAct' => $totalPlan > 0
-                ? round(($totalAct / $totalPlan) * 100, 1)
-                : 0,
+            // Progres tahunan: Plan yang sudah terlaksana (bukan Act mentah)
+            'persentaseAct' => $rs['persen_tahun'],
             'jumlahMesin'   => OverhaulMesin::count(),
+            'ringkasan'     => $rs,
+            'pergeseran'    => $pergeseran,
+            'perhatian'     => array_slice($perhatian, 0, 8),
+            'mendatang'     => array_slice($mendatang, 0, 6),
+            'perMesin'      => array_values($perMesin),
+            'dokumen'       => $dok,
         ];
     }
 

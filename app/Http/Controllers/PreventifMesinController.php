@@ -6,6 +6,7 @@ use App\Exports\PreventifMesinExport;
 use App\Models\CheckSheetAbnormality;
 use App\Models\PreventifMesin;
 use App\Models\PreventifMesinBulanan;
+use App\Services\PreventifDashboardService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -76,16 +77,21 @@ class PreventifMesinController extends Controller
         $tahunSelesai = intdiv($indexSelesai, 12);
         $bulanSelesai = ($indexSelesai % 12) + 1;
 
-        // Rentang checklist = gabungan Period Report dan bulan Monthly Report
+        // Rentang checklist = gabungan Period Report, bulan Monthly Report,
+        // dan bulan berjalan sampai 7 hari ke depan (untuk slide Tindak Lanjut)
         $rentangAwal = Carbon::create($tahunMulai, $bulanMulai, 1)
             ->startOfMonth()
-            ->min(Carbon::create($tahun, $bulan, 1)->startOfMonth());
+            ->min(Carbon::create($tahun, $bulan, 1)->startOfMonth())
+            ->min(Carbon::today()->startOfMonth());
 
         $rentangAkhir = Carbon::create($tahunSelesai, $bulanSelesai, 1)
             ->endOfMonth()
-            ->max(Carbon::create($tahun, $bulan, 1)->endOfMonth());
+            ->max(Carbon::create($tahun, $bulan, 1)->endOfMonth())
+            ->max(Carbon::today()->addDays(7)->endOfMonth());
 
         $preventifMesins = PreventifMesin::where('is_hidden', false)->with([
+            // Plan manual di-load sekaligus (menghindari query per item)
+            'planOverrides',
             'checklists' => function ($query) use ($rentangAwal, $rentangAkhir) {
                 $query->whereDate('tanggal', '>=', $rentangAwal->toDateString())
                     ->whereDate('tanggal', '<=', $rentangAkhir->toDateString());
@@ -292,6 +298,43 @@ class PreventifMesinController extends Controller
                 <=> [$urutanDivisi[$b['divisi']] ?? 99, (int) $b['no_item']];
         });
 
+        // ---------- DATA DASHBOARD (status Plan vs ACT, pergeseran, tindak lanjut) ----------
+        $abnormalitasTerbuka = CheckSheetAbnormality::query()
+            ->with([
+                'checkSheet:id,nomor_dokumen,nama_checksheet',
+                'line:id,nama_line',
+                'preventifMesins',
+            ])
+            ->whereHas('preventifMesins')
+            ->belumSelesai()
+            ->orderBy('tanggal')
+            ->get();
+
+        $dash = app(PreventifDashboardService::class)->build(
+            $preventifMesins,
+            $rentangAwal,
+            $rentangAkhir,
+            fn ($item, $y, $m) => $this->getTanggalPlanEfektif($item, $y, $m),
+            $tahun,
+            $bulan,
+            $indexMulai,
+            $indexSelesai,
+            $daftarDivisi,
+            $abnormalitasTerbuka
+        );
+
+        // Lengkapi data lama dengan rincian status
+        // (tepat / bergeser / terlewat / belum waktunya)
+        $divisiReport = array_map(
+            fn ($r) => array_merge($r, $dash['divisiBulanan'][$r['divisi']] ?? []),
+            $divisiReport
+        );
+
+        $annualReport = array_map(
+            fn ($r) => array_merge($r, $dash['perBulan'][$r['tahun'] . '-' . $r['bulan']] ?? []),
+            $annualReport
+        );
+
         return Inertia::render('Welcome', [
             'bulan' => $bulan,
             'tahun' => $tahun,
@@ -319,11 +362,26 @@ class PreventifMesinController extends Controller
 
             'namaBulan' => $namaBulan,
 
+            // ---- data dashboard preventif ----
+            'ringkasanBulanan' => $dash['ringkasanBulanan'],
+            'ringkasanPeriode' => $dash['ringkasanPeriode'],
+            'progresHarian' => $dash['progresHarian'],
+            'terlambatBulan' => $dash['terlambatBulan'],
+            'terlambatPeriode' => $dash['terlambatPeriode'],
+            'pergeseranBulanan' => $dash['pergeseranBulanan'],
+            'pergeseranPeriode' => $dash['pergeseranPeriode'],
+            'divisiPeriode' => $dash['divisiPeriode'],
+            'divisiBulan' => $dash['divisiBulan'],
+            'jadwal7Hari' => $dash['jadwal7Hari'],
+            'terlewatSemua' => $dash['terlewatSemua'],
+            'tanpaJadwal' => $dash['tanpaJadwal'],
+            'abnormalitasTerbuka' => $dash['abnormalitasTerbuka'],
+
             'checkSheet' => app(\App\Http\Controllers\CheckSheetController::class)
-            ->dashboardData($request->integer('tahun_checksheet', now()->year)),
+                ->dashboardData($request->integer('tahun_checksheet', now()->year)),
 
             'overhaul' => app(\App\Http\Controllers\OverhaulSc2Controller::class)
-            ->dashboardData($request->integer('tahun_overhaul', now()->year)),
+                ->dashboardData($request->integer('tahun_overhaul', now()->year)),
         ]);
     }
 
@@ -403,6 +461,12 @@ class PreventifMesinController extends Controller
                 $query->where('tahun', $tahun)
                     ->where('bulan', $bulan);
             },
+
+            // Plan manual bulan yang dipilih (di-load sekali, tanpa query per item)
+            'planOverrides' => function ($query) use ($bulan, $tahun) {
+                $query->where('tahun', $tahun)
+                    ->where('bulan', $bulan);
+            },
         ])
             ->orderBy('divisi')
             ->orderBy('no_item')
@@ -422,10 +486,7 @@ class PreventifMesinController extends Controller
                 );
 
                 // Menandai apakah Plan bulan ini sudah diedit secara manual
-                $preventif->punya_plan_manual = $preventif->planOverrides()
-                    ->where('tahun', $tahun)
-                    ->where('bulan', $bulan)
-                    ->exists();
+                $preventif->punya_plan_manual = $preventif->planOverrides->isNotEmpty();
 
                 $nilai = $this->nilaiBulanan($preventif);
 
@@ -510,7 +571,7 @@ class PreventifMesinController extends Controller
                 'query' => $request->query(),
             ]
         );
-        
+
         // =========================
         // NOTIFIKASI PREVENTIF (jadwal)
         // Mengikuti Plan efektif: otomatis atau manual
@@ -589,8 +650,6 @@ class PreventifMesinController extends Controller
                 }
             }
         }
-
-
 
         // =========================
         // NOTIFIKASI ABNORMALITY (dari checksheet)
@@ -1009,10 +1068,16 @@ class PreventifMesinController extends Controller
         int $tahun,
         int $bulan
     ): array {
-        $override = $preventifMesin->planOverrides()
-            ->where('tahun', $tahun)
-            ->where('bulan', $bulan)
-            ->first();
+        // Pakai relasi yang sudah di-load kalau ada (tanpa query per item),
+        // kalau belum di-load baru query ke database.
+        $override = $preventifMesin->relationLoaded('planOverrides')
+            ? $preventifMesin->planOverrides->first(
+                fn ($o) => (int) $o->tahun === $tahun && (int) $o->bulan === $bulan
+            )
+            : $preventifMesin->planOverrides()
+                ->where('tahun', $tahun)
+                ->where('bulan', $bulan)
+                ->first();
 
         // Jika sudah ada Plan manual, gunakan tanggal manual.
         // Termasuk jika array-nya kosong.
@@ -1027,7 +1092,6 @@ class PreventifMesinController extends Controller
             $bulan
         );
     }
-
 
     private function tambahPeriode(Carbon $tanggal, int $nilai, ?string $satuan): Carbon
     {
@@ -1247,5 +1311,4 @@ class PreventifMesinController extends Controller
 
         return back()->with('success', 'Plan bulanan berhasil diperbarui.');
     }
-
 }

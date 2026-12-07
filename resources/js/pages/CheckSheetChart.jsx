@@ -1,88 +1,101 @@
 import React from 'react';
-import { Panel, Legend, XYChart, DonutChart, HBars, divColor, fmt } from './DashKit';
+import { Panel, Legend, XYChart, divColor } from './DashKit';
+import { ListBox } from './DashList';
+
+const OPEN = '#ef4444';
+const CLOSED = '#10b981';
+
+const potong = (s, n = 80) => (s && s.length > n ? `${s.slice(0, n)}...` : s || '-');
 
 /* ------------------------------------------------------------------
-| CHECK SHEET: 5 grafik dalam satu layar
-| Terisi (tumpuk) | Persentase (garis) | Abnormality (tumpuk)
-| Komposisi (donut) | Rata-rata pengisian (batang horizontal)
+| CHECK SHEET: 1 SLIDE (4 panel)
+| Atas : pengecekan lengkap per bulan | abnormality per bulan
+| Bawah: belum dicek hari ini | abnormality belum selesai
 ------------------------------------------------------------------ */
-export function CheckSheetDashboard({ laporan = [], divisi = [], total = {}, animated }) {
+export function CheckSheetRingkas({ divisi = [], laporan = [], rutin = {}, terbuka = [], animated }) {
     const cats = laporan.map((m) => ({ label: String(m.nama_bulan || '').slice(0, 3) }));
-    const col = (d) => divColor(d, divisi.indexOf(d));
 
-    const make = (key, type) =>
-        divisi.map((d) => ({
-            name: d,
-            type,
-            color: col(d),
-            values: laporan.map((m) => m[key]?.[d] ?? null),
-        }));
-
-    const legend = <Legend items={divisi.map((d) => ({ label: d, color: col(d) }))} />;
-
-    const share = divisi.map((d) => ({
-        label: d,
-        color: col(d),
-        value: Number(total?.[d]?.centang || 0),
+    const rutinSeries = divisi.map((d, i) => ({
+        name: d,
+        type: 'line',
+        color: divColor(d, i),
+        values: laporan.map((m) => m.persen?.[d] ?? null),
     }));
 
-    const rows = divisi.map((d) => {
-        const p = total?.[d]?.persen;
-        const v = p === null || p === undefined ? 0 : Number(p);
+    const abnSeries = [
+        {
+            name: 'Selesai',
+            type: 'bar',
+            color: CLOSED,
+            values: laporan.map((m) => Number(m.abn_selesai || 0)),
+        },
+        {
+            name: 'Belum selesai',
+            type: 'bar',
+            color: OPEN,
+            values: laporan.map((m) => Number(m.abn_terbuka || 0)),
+        },
+    ];
 
-        return {
-            label: d,
-            text: `${fmt(v, 1)}%`,
-            segments: [{ value: v, color: col(d), name: 'Rata-rata' }],
-            tipRows: [
-                { color: col(d), label: 'Pengisian', value: `${fmt(v, 1)}%` },
-                { label: 'Terisi', value: fmt(total?.[d]?.centang || 0) },
-                { label: 'Abnormality', value: fmt(total?.[d]?.abnormality || 0) },
-            ],
-        };
-    });
+    const belumRows = (rutin.belum_hari_ini ?? []).map((b) => ({
+        title: `${b.mesin} · ${b.checksheet}`,
+        sub: b.divisi,
+        badge: `${b.sisa}/${b.total}`,
+        tone: b.sisa === b.total ? 'red' : 'amber',
+    }));
 
-    const maxPct = Math.max(1, ...rows.map((r) => r.segments[0].value)) * 1.1;
+    const abnRows = (terbuka ?? []).map((a) => ({
+        title: potong(a.abnormality),
+        sub: [a.divisi, a.mesin, a.pic ? `PIC ${a.pic}` : null].filter(Boolean).join(' · '),
+        badge: `${a.umur} hari`,
+        tone: a.umur > 14 ? 'red' : a.umur > 7 ? 'amber' : 'slate',
+    }));
 
     return (
         <div className="grid h-full min-h-0 grid-cols-1 gap-3 xl:grid-cols-12 xl:grid-rows-2">
-            <Panel title="Check Sheet Terisi" right={legend} className="xl:col-span-7">
-                <XYChart
-                    cats={cats}
-                    series={make('centang', 'bar')}
-                    stack
-                    segLabels
-                    labels="totals"
-                    animated={animated}
+            <Panel
+                title="Pengecekan Mesin Lengkap per Bulan (%)"
+                className="min-h-[260px] xl:col-span-7"
+                right={<Legend items={divisi.map((d, i) => ({ label: d, color: divColor(d, i) }))} />}
+            >
+                <XYChart cats={cats} series={rutinSeries} animated={animated} />
+            </Panel>
+
+            <Panel
+                title="Abnormality per Bulan"
+                className="min-h-[260px] xl:col-span-5"
+                right={
+                    <Legend
+                        items={[
+                            { label: 'Selesai', color: CLOSED },
+                            { label: 'Belum selesai', color: OPEN },
+                        ]}
+                    />
+                }
+            >
+                <XYChart cats={cats} series={abnSeries} stack labels="totals" animated={animated} />
+            </Panel>
+
+            <Panel title="Belum Dicek Hari Ini" className="min-h-[200px] xl:col-span-6">
+                <ListBox
+                    rows={belumRows}
+                    empty={
+                        rutin.hari_ini_kerja === false
+                            ? 'Belum ada pengecekan hari ini (atau hari libur)'
+                            : 'Semua mesin sudah dicek hari ini'
+                    }
                 />
             </Panel>
 
-            <Panel title="Persentase Pengisian" right={legend} className="xl:col-span-5">
-                <XYChart
-                    cats={cats}
-                    series={make('persen', 'line')}
-                    suffix="%"
-                    animated={animated}
-                />
-            </Panel>
-
-            <Panel title="Abnormality" right={legend} className="xl:col-span-5">
-                <XYChart
-                    cats={cats}
-                    series={make('abnormality', 'bar')}
-                    stack
-                    labels="totals"
-                    animated={animated}
-                />
-            </Panel>
-
-            <Panel title="Komposisi Terisi" className="xl:col-span-3">
-                <DonutChart data={share} animated={animated} centerSub="Total terisi" />
-            </Panel>
-
-            <Panel title="Rata-rata Pengisian" className="xl:col-span-4">
-                <HBars rows={rows} animated={animated} max={maxPct} />
+            <Panel
+                title={`Abnormality Belum Selesai${abnRows.length ? ` (${abnRows.length})` : ''}`}
+                className="min-h-[200px] xl:col-span-6"
+            >
+                <ListBox rows={abnRows} empty="Semua abnormality sudah selesai" />
             </Panel>
         </div>
     );
 }
+
+// kompatibilitas: nama lama
+export const CheckSheetDashboard = CheckSheetRingkas;

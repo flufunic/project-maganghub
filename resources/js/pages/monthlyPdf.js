@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------
-| EXPORT PDF LAPORAN BULANAN & PERIODE (TAHUNAN)
+| EXPORT PDF LAPORAN BULANAN, PERIODE (TAHUNAN) & GABUNGAN
 | Tanpa library: membangun dokumen HTML khusus cetak di iframe
 | tersembunyi, lalu memanggil print() -> pilih "Simpan sebagai PDF".
 ------------------------------------------------------------------ */
@@ -711,9 +711,9 @@ export function printLaporanTahunan({
 
     printHtml({ html, judulFile: `Laporan Periode PM - ${periode}` });
 }
+
 /* ==================================================================
-| TEMPELKAN DI PALING BAWAH monthlyPdf.js
-| (tidak perlu mengubah kode lama; semua helper sudah ada di file itu)
+| LAPORAN GABUNGAN (Preventif, Check Sheet, Overhaul)
 ================================================================== */
 
 /* ---------- CSS tambahan ---------- */
@@ -740,7 +740,7 @@ const buildKpi = (items) =>
         )
         .join('')}</div>`;
 
-/* Grafik batang berkelompok generik (dipakai Check Sheet & Overhaul)
+/* Grafik batang berkelompok generik (dipakai Check Sheet)
    series: [{ name, color, values: [] }]  | cats: ['Jan', ...] */
 const buildGroupedChart = ({ cats, series, suffix = '', small = false }) => {
     const max = Math.max(
@@ -950,90 +950,242 @@ const sectionCheckSheet = ({ checkSheet }) => {
 };
 
 /* ---------- BAGIAN: OVERHAUL ---------- */
+const WARNA_OH = {
+    tepat: '#10b981',
+    geser: '#f59e0b',
+    terlewat: '#fb7185',
+    mendatang: '#cbd5e1',
+    luar: '#818cf8',
+};
+
+const SEGMEN_OH = [
+    { key: 'tepat', label: 'Selesai tepat jadwal' },
+    { key: 'geser', label: 'Selesai, bergeser dari jadwal' },
+    { key: 'terlewat', label: 'Belum terlaksana' },
+    { key: 'mendatang', label: 'Belum waktunya' },
+    { key: 'luar', label: 'Tambahan di luar jadwal' },
+];
+
+/* Batang bertumpuk: tinggi = jumlah Plan bulan itu, warna = status pengerjaan */
+const buildStatusChart = (data) => {
+    const totals = data.map((d) => SEGMEN_OH.reduce((s, g) => s + Number(d[g.key] || 0), 0));
+    const max = Math.max(1, ...totals);
+
+    const ticks = [0, 1, 2, 3, 4]
+        .map((i) => {
+            const value = Math.round(((max * i) / 4) * 10) / 10;
+            return `
+                <div class="grid-line" style="bottom:${i * 25}%"></div>
+                <span class="y-label" style="bottom:${i * 25}%">${value}</span>`;
+        })
+        .join('');
+
+    const groups = data
+        .map((d, i) => {
+            const total = totals[i];
+            const pct = total > 0 ? Math.max((total / max) * 100, 3) : 0;
+
+            const segs = SEGMEN_OH.map((g) => ({
+                v: Number(d[g.key] || 0),
+                bg: WARNA_OH[g.key],
+            }))
+                .filter((s) => s.v > 0)
+                .map(
+                    (s) =>
+                        `<div class="seg" style="flex-grow:${s.v};background:${s.bg};color:${warnaTeks(s.bg)}">${s.v}</div>`
+                )
+                .join('');
+
+            return `
+            <div class="group">
+                ${
+                    total > 0
+                        ? `<div class="stack" style="height:${pct}%">${segs}</div>
+                           <span class="stack-total" style="bottom:calc(${pct}% + 3px)">${total}</span>`
+                        : ''
+                }
+                <div class="group-label">${esc(String(d.nama_bulan || '').slice(0, 3))}</div>
+            </div>`;
+        })
+        .join('');
+
+    const legend = SEGMEN_OH.map(
+        (g) => `<span><i class="sq" style="background:${WARNA_OH[g.key]}"></i>${esc(g.label)}</span>`
+    ).join('');
+
+    return `
+        <div class="chart">
+            <div class="plot plot-annual">
+                ${ticks}
+                <div class="groups">${groups}</div>
+            </div>
+        </div>
+        <div class="legend">${legend}</div>`;
+};
+
 const sectionOverhaul = ({ overhaul }) => {
     const data = overhaul.bulanan ?? [];
-    const plan = Number(overhaul.totalPlan || 0);
-    const act = Number(overhaul.totalAct || 0);
-    const pct = Number(overhaul.persentaseAct || 0);
+    const r = overhaul.ringkasan ?? {};
+    const pg = overhaul.pergeseran ?? {};
+    const dok = overhaul.dokumen ?? {};
+    const perhatian = overhaul.perhatian ?? [];
+    const perMesin = overhaul.perMesin ?? [];
 
     if (!data.length) {
         return `<h2 class="section-title">Overhaul Mesin SC2 (${esc(overhaul.tahun)})</h2>
                 <p class="empty">Tidak ada data overhaul pada tahun yang dipilih.</p>`;
     }
 
-    const cats = data.map((d) => String(d.nama_bulan || '').slice(0, 3));
-    const cum = (key) => {
-        let s = 0;
-        return data.map((d) => (s += Number(d[key] || 0)));
-    };
-    const cumPlan = cum('plan');
-    const cumAct = cum('act');
+    const n = (v) => Number(v || 0);
+    const sum = (k) => data.reduce((s, d) => s + n(d[k]), 0);
+    const geser = n(r.terlambat) + n(r.lebih_awal);
 
+    /* kalimat inti, sama dengan yang tampil di dashboard */
+    const insight = n(r.jadwal)
+        ? `Dari <b>${n(r.jatuh_tempo)}</b> jadwal yang sudah jatuh tempo, <b>${n(r.selesai)}</b> sudah terlaksana${
+              geser > 0
+                  ? ` (${geser} bergeser${n(pg.maks) > 0 ? `, paling jauh +${n(pg.maks)} minggu` : ''}; kendalanya dicatat)`
+                  : ''
+          }${n(r.overdue) > 0 ? `. ${n(r.overdue)} perlu dijadwalkan ulang` : ''}${
+              n(r.upcoming) > 0 ? `. ${n(r.upcoming)} lagi belum waktunya` : ''
+          }.`
+        : 'Belum ada jadwal overhaul pada tahun ini.';
+
+    /* tabel per bulan */
     const rows = data
-        .map((d, i) => {
-            const p = Number(d.plan || 0);
-            const a = Number(d.act || 0);
+        .map(
+            (d) => `
+        <tr>
+            <td>${esc(d.nama_bulan)}</td>
+            <td class="c">${n(d.plan)}</td>
+            <td class="c blue">${n(d.act)}</td>
+            <td class="c ok">${n(d.tepat)}</td>
+            <td class="c amber">${n(d.geser)}</td>
+            <td class="c">${n(d.terlewat)}</td>
+            <td class="c muted">${n(d.mendatang)}</td>
+            <td class="c">${n(d.luar)}</td>
+        </tr>`
+        )
+        .join('');
+
+    /* tabel kendala & tindak lanjut */
+    const rowsKendala = perhatian
+        .map((p) => {
+            const terlewat = p.status === 'terlewat';
+            const awal = p.status === 'bergeser' && n(p.selisih) < 0;
+
+            const status = terlewat
+                ? 'Perlu dijadwalkan ulang'
+                : awal
+                  ? `Lebih awal ${Math.abs(n(p.selisih))} minggu`
+                  : `Bergeser +${n(p.selisih)} minggu`;
 
             return `
         <tr>
-            <td>${esc(d.nama_bulan)}</td>
-            <td class="c">${p}</td>
-            <td class="c blue">${a}</td>
-            <td class="c">${p > 0 ? Math.round((a / p) * 100) + '%' : '-'}</td>
-            <td class="c">${cumPlan[i]}</td>
-            <td class="c">${cumAct[i]}</td>
+            <td>${esc(p.mesin)}${p.nama ? ` / ${esc(p.nama)}` : ''}</td>
+            <td class="c">${esc(p.rencana)}</td>
+            <td class="c">${esc(p.aktual || '-')}</td>
+            <td class="${terlewat ? '' : 'amber'}">${esc(status)}</td>
+            <td>${p.catatan ? esc(p.catatan) : '<span class="muted">Belum ada catatan kendala</span>'}</td>
         </tr>`;
         })
+        .join('');
+
+    /* tabel per mesin */
+    const rowsMesin = perMesin
+        .map(
+            (m) => `
+        <tr>
+            <td>${esc(m.mesin)}</td>
+            <td class="c">${n(m.jadwal)}</td>
+            <td class="c blue">${n(m.selesai)}</td>
+            <td class="c ok">${n(m.tepat)}</td>
+            <td class="c amber">${n(m.bergeser)}</td>
+            <td class="c">${n(m.terlewat)}</td>
+            <td class="c">${n(m.dokumen) > 0 ? `${n(m.dokumen)} file` : '<span class="muted">belum ada</span>'}</td>
+        </tr>`
+        )
         .join('');
 
     return `
     <h2 class="section-title">Overhaul Mesin SC2 (Januari - Desember ${esc(overhaul.tahun)})</h2>
     ${buildKpi([
-        ['Total plan', plan],
-        ['Sudah overhaul', act, '#2563eb'],
-        ['Belum overhaul', Math.max(plan - act, 0), '#d97706'],
-        ['Pencapaian', `${pct.toFixed(1)}%`, '#059669'],
+        ['Pencapaian (jatuh tempo)', `${n(r.persen_selesai).toFixed(1)}%`, '#059669'],
+        ['Tepat jadwal (dari yang selesai)', `${n(r.persen_tepat).toFixed(1)}%`, '#2563eb'],
+        ['Selesai, jadwal bergeser', geser, '#d97706'],
+        ['Perlu dijadwalkan ulang', n(r.overdue), '#e11d48'],
+        ['Kelengkapan dokumen', `${n(dok.persen).toFixed(1)}%`, '#0284c7'],
     ])}
+    <p style="margin:0 0 10px;color:#475569">${insight}</p>
+
     <div class="card">
-        <h2>Plan vs Act per Bulan</h2>
-        ${buildGroupedChart({
-            cats,
-            series: [
-                { name: 'Plan', color: '#06b6d4', values: data.map((d) => Number(d.plan || 0)) },
-                { name: 'Act', color: '#f97316', values: data.map((d) => Number(d.act || 0)) },
-            ],
-        })}
+        <h2>Rencana vs Pelaksanaan per Bulan</h2>
+        ${buildStatusChart(data)}
     </div>
-    <div class="card" style="margin-top:10px">
-        <h2>Kumulatif Plan vs Act</h2>
-        ${buildGroupedChart({
-            cats,
-            small: true,
-            series: [
-                { name: 'Plan (kumulatif)', color: '#06b6d4', values: cumPlan },
-                { name: 'Act (kumulatif)', color: '#f97316', values: cumAct },
-            ],
-        })}
-    </div>
+
     <h2 class="sub-title">Rincian per Bulan</h2>
     <table>
         <thead>
             <tr>
                 <th>Bulan</th><th class="c">Plan</th><th class="c">Act</th>
-                <th class="c">Pencapaian</th><th class="c">Plan Kumulatif</th><th class="c">Act Kumulatif</th>
+                <th class="c">Tepat</th><th class="c">Bergeser</th>
+                <th class="c">Belum terlaksana</th><th class="c">Belum waktunya</th>
+                <th class="c">Tambahan</th>
             </tr>
         </thead>
         <tbody>${rows}</tbody>
         <tfoot>
             <tr>
                 <td><b>Total ${esc(overhaul.tahun)}</b></td>
-                <td class="c"><b>${plan}</b></td>
-                <td class="c blue"><b>${act}</b></td>
-                <td class="c"><b>${pct}%</b></td>
-                <td class="c"></td><td class="c"></td>
+                <td class="c"><b>${n(overhaul.totalPlan)}</b></td>
+                <td class="c blue"><b>${n(overhaul.totalAct)}</b></td>
+                <td class="c"><b>${sum('tepat')}</b></td>
+                <td class="c"><b>${sum('geser')}</b></td>
+                <td class="c"><b>${sum('terlewat')}</b></td>
+                <td class="c"><b>${sum('mendatang')}</b></td>
+                <td class="c"><b>${sum('luar')}</b></td>
             </tr>
         </tfoot>
-    </table>`;
+    </table>
+
+    <div class="page-break"></div>
+    <h2 class="sub-title">Kendala &amp; Tindak Lanjut ${perhatian.length ? `(${perhatian.length} teratas)` : ''}</h2>
+    ${
+        perhatian.length
+            ? `<table>
+        <thead>
+            <tr>
+                <th>Mesin</th><th class="c">Rencana</th><th class="c">Aktual</th>
+                <th>Status</th><th>Kendala</th>
+            </tr>
+        </thead>
+        <tbody>${rowsKendala}</tbody>
+    </table>`
+            : '<p class="empty">Semua jadwal berjalan sesuai rencana.</p>'
+    }
+
+    <h2 class="sub-title">Progres &amp; Dokumen per Mesin</h2>
+    ${
+        perMesin.length
+            ? `<table>
+        <thead>
+            <tr>
+                <th>Mesin</th><th class="c">Jadwal</th><th class="c">Selesai</th>
+                <th class="c">Tepat</th><th class="c">Bergeser</th>
+                <th class="c">Belum terlaksana</th><th class="c">Dokumen</th>
+            </tr>
+        </thead>
+        <tbody>${rowsMesin}</tbody>
+    </table>
+    <p style="margin-top:8px;color:#64748b;font-size:10px">
+        Dokumen: ${n(dok.punya_dokumen)} dari ${n(dok.total_data)} data mesin punya dokumen (${n(dok.total_file)} file)${
+            n(dok.selesai_tanpa_dokumen) > 0
+                ? `; ${n(dok.selesai_tanpa_dokumen)} data sudah dikerjakan tetapi dokumen buktinya belum diunggah`
+                : ''
+        }.
+    </p>`
+            : '<p class="empty">Belum ada data mesin.</p>'
+    }`;
 };
 
 /* ------------------------------------------------------------------
