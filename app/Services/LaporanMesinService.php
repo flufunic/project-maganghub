@@ -14,6 +14,7 @@ use Illuminate\Support\Collection;
  * Laporan mesin (pengganti Excel "Reduce Pareto Problem Mesin") dari RRF "terverifikasi".
  * - req_start_at tersimpan UTC -> dikonversi ke WIB.
  * - Downtime = rrf.downtime_detik / 60.
+ * - Zona = zona tunggal 1..5 (Zona 3 dan 4 berdiri sendiri), dipetakan dari nama line di menu Zona & Mesin.
  * - Grafik tahunan: bulan yang punya data di mtc_downtime_histories (hasil import Excel)
  *   memakai data itu; bulan lain memakai RRF.
  */
@@ -25,6 +26,17 @@ class LaporanMesinService
     public static function zonaDivisi(): array
     {
         return config('mtc.zona_divisi', []);
+    }
+
+    public static function labelZona(string $kode): string
+    {
+        return 'Zona ' . $kode . ' - ' . (self::zonaDivisi()[$kode] ?? $kode);
+    }
+
+    /** Kembalikan kode zona kalau terdaftar di config, selain itu null (tidak ditebak). */
+    public static function zonaValid(?string $z): ?string
+    {
+        return ($z !== null && $z !== '' && array_key_exists($z, self::zonaDivisi())) ? $z : null;
     }
 
     /* ================================================================
@@ -59,7 +71,7 @@ class LaporanMesinService
         $mingguan = [];
         foreach (self::zonaDivisi() as $kode => $nama) {
             $kode = (string) $kode;
-            $row  = ['divisi' => $nama, 'zona' => $kode, 'menit' => [], 'frekuensi' => []];
+            $row  = ['divisi' => $nama, 'label' => self::labelZona($kode), 'zona' => $kode, 'menit' => [], 'frekuensi' => []];
 
             for ($w = 1; $w <= 5; $w++) {
                 $g = $baris->where('zona', $kode)->where('minggu', $w);
@@ -81,6 +93,7 @@ class LaporanMesinService
             $perZona[] = [
                 'zona'      => $kode,
                 'divisi'    => $nama,
+                'label'     => self::labelZona($kode),
                 'menit'     => $g->sum('menit'),
                 'frekuensi' => $g->count(),
                 'target'    => isset($targetZona[$kode]) ? array_sum($targetZona[$kode]) : null,
@@ -89,6 +102,7 @@ class LaporanMesinService
             $zonaDetail[$kode] = $this->detailZona($g->values(), $hariBulan) + [
                 'zona'   => $kode,
                 'divisi' => $nama,
+                'label'  => self::labelZona($kode),
                 'target' => $targetZona[$kode] ?? null,
             ];
         }
@@ -112,7 +126,13 @@ class LaporanMesinService
 
         $tanpaZona = $baris->whereNull('zona');
         if ($tanpaZona->isNotEmpty()) {
-            $perZona[] = ['zona' => '-', 'divisi' => 'Belum ada zona', 'menit' => $tanpaZona->sum('menit'), 'frekuensi' => $tanpaZona->count()];
+            $perZona[] = [
+                'zona'      => '-',
+                'divisi'    => 'Belum ada zona',
+                'label'     => 'Belum ada zona',
+                'menit'     => $tanpaZona->sum('menit'),
+                'frekuensi' => $tanpaZona->count(),
+            ];
         }
 
         $analisa = RrfAnalysis::whereIn('rrf_id', $baris->pluck('rrf_id'))->get()->keyBy('rrf_id');
@@ -132,6 +152,7 @@ class LaporanMesinService
                 'shift'            => $b['shift'],
                 'problem'          => $b['problem'],
                 'divisi'           => $b['divisi'],
+                'zona'             => $b['zona'],
                 'menit'            => $b['menit'],
                 'jenis_problem'    => self::label($x?->jenis_problem),
                 'faktor'           => self::label($x?->faktor),
@@ -196,8 +217,8 @@ class LaporanMesinService
                 'mesin'      => $baris->map(fn ($b) => self::kunciMesin($b))->unique()->count(),
                 'tanpa_zona' => $tanpaZona->count(),
             ],
-            'paretoMenit'       => $this->pareto($baris, 'menit'),
-            'paretoFrekuensi'   => $this->pareto($baris, 'frekuensi'),
+            'paretoMenit'       => array_slice($this->pareto($baris, 'menit'), 0, 10),
+            'paretoFrekuensi'   => array_slice($this->pareto($baris, 'frekuensi'), 0, 10),
             'harian'            => ['baris' => $harian->all(), 'total' => $totalHarian],
             'mingguan'          => $mingguan,
             'perZona'           => $perZona,
@@ -214,15 +235,9 @@ class LaporanMesinService
      | LAPORAN TAHUNAN (semua tahun yang ada datanya, bukan cuma 2 tahun)
      ================================================================ */
 
-    /**
-     * - tahunList: [{tahun, menit[12], frekuensi[12], target[12]|null}] dari tahun pertama yang punya data
-     *              (import Excel / RRF) sampai tahun terpilih. Filter zona berlaku di sini.
-     * - zona     : menit, frekuensi, target per bulan per zona untuk tahun terpilih (semua zona)
-     * - activity : kejadian downtime terbesar tiap bulan tahun terpilih
-     */
     public function laporanTahunan(int $tahun, ?string $zona = null): array
     {
-        // Tampilkan semua tahun yang ada datanya, termasuk tahun setelah tahun terpilih (mis. pilih 2025 tetap melihat 2026)
+        // Tampilkan semua tahun yang ada datanya, termasuk tahun setelah tahun terpilih
         $akhirTahun = max($tahun, (int) MtcDowntimeHistory::max('tahun'));
         $awalTahun  = (int) (MtcDowntimeHistory::min('tahun') ?: $tahun);
         $awalTahun  = max(min($awalTahun, $tahun), $akhirTahun - 9);
@@ -262,6 +277,7 @@ class LaporanMesinService
             $zonaBulanan[] = [
                 'zona'      => $kode,
                 'divisi'    => $nama,
+                'label'     => self::labelZona($kode),
                 'menit'     => $kini['zona'][$kode]['menit'],
                 'frekuensi' => $kini['zona'][$kode]['frek'],
                 'target'    => $tIni['zona'][$kode] ?? null,
@@ -303,6 +319,136 @@ class LaporanMesinService
         ];
     }
 
+    /** Kode zona -> label tampil ("Zona 3 - Sewing"). Zona 3 dan 4 masing-masing berdiri sendiri. */
+    public static function zonaTampil(): array
+    {
+        $out = [];
+
+        foreach (self::zonaDivisi() as $kode => $nama) {
+            $out[(string) $kode] = self::labelZona((string) $kode);
+        }
+
+        return $out;
+    }
+
+    /** Zona yang bisa diisi targetnya: semua zona 1..5. */
+    public static function zonaTarget(): array
+    {
+        return self::zonaTampil();
+    }
+
+    /**
+     * Downtime 12 bulan per zona + Pareto 10 teratas PER ZONA (setahun).
+     * Bulan yang berasal dari import Excel lama tidak bisa dipecah per zona 3/4,
+     * selisihnya ditampilkan sebagai segmen "Data import lama" supaya total tetap benar.
+     */
+    public function zonaTahunan(int $tahun, Collection $rrf): array
+    {
+        $induk   = array_map('strval', array_keys(self::zonaDivisi()));
+        $default = (int) config('mtc.target_default_hari', 10);
+
+        $hist = MtcDowntimeHistory::where('tahun', $tahun)->get()
+            ->groupBy(fn ($h) => $h->tahun . '-' . $h->bulan);
+
+        $dasar = $this->gabungTahun($tahun, $rrf, $hist);
+        $menu  = $this->targetTahunan($tahun);
+        $tHist = $this->targetBulanan($tahun)['zona'];
+
+        $zona = [];
+        foreach (self::zonaTampil() as $k => $label) {
+            $zona[(string) $k] = [
+                'kode'      => (string) $k,
+                'label'     => $label,
+                'menit'     => array_fill(0, 12, 0),
+                'frekuensi' => array_fill(0, 12, 0),
+                'target'    => array_fill(0, 12, 0),
+            ];
+        }
+
+        $zona['lama'] = [
+            'kode'      => 'lama',
+            'label'     => 'Data import lama (belum dipecah per zona)',
+            'menit'     => array_fill(0, 12, 0),
+            'frekuensi' => array_fill(0, 12, 0),
+            'target'    => array_fill(0, 12, 0),
+        ];
+
+        $rrfTahun = $rrf->filter(fn ($b) => (int) substr($b['tanggal'], 0, 4) === $tahun);
+
+        for ($m = 1; $m <= 12; $m++) {
+            $i    = $m - 1;
+            $hari = Carbon::create($tahun, $m, 1, 0, 0, 0, self::TZ)->daysInMonth;
+            $g    = $rrfTahun->filter(fn ($b) => $this->bulanDari($b) === $m);
+
+            $rows = $hist->get($tahun . '-' . $m, collect());
+            $all  = $rows->firstWhere('zona', 'ALL');
+            $htot = $all ? (int) $all->menit : (int) $rows->whereNotIn('zona', ['ALL', 'ALL_TARGET'])->sum('menit');
+
+            $sumM = 0;
+            $sumF = 0;
+
+            foreach ($induk as $k) {
+                if ($htot > 0) {
+                    // bulan import: pakai data history per zona
+                    $zona[$k]['menit'][$i]     = (int) ($dasar['zona'][$k]['menit'][$i] ?? 0);
+                    $zona[$k]['frekuensi'][$i] = (int) ($dasar['zona'][$k]['frek'][$i] ?? 0);
+                } else {
+                    $x = $g->where('zona', $k);
+                    $zona[$k]['menit'][$i]     = (int) $x->sum('menit');
+                    $zona[$k]['frekuensi'][$i] = $x->count();
+                }
+
+                $sumM += $zona[$k]['menit'][$i];
+                $sumF += $zona[$k]['frekuensi'][$i];
+
+                $t = ($menu[$k][$i] ?? 0) > 0 ? $menu[$k][$i] : (($tHist[$k][$i] ?? 0) > 0 ? $tHist[$k][$i] : null);
+
+                $zona[$k]['target'][$i] = (int) ($t ?? $default * $hari);
+            }
+
+            if ($htot > 0) {
+                $zona['lama']['menit'][$i]     = max(0, (int) $dasar['total']['menit'][$i] - $sumM);
+                $zona['lama']['frekuensi'][$i] = max(0, (int) $dasar['total']['frek'][$i] - $sumF);
+            }
+        }
+
+        if (array_sum($zona['lama']['menit']) + array_sum($zona['lama']['frekuensi']) === 0) {
+            unset($zona['lama']);
+        }
+
+        $total = ['menit' => array_fill(0, 12, 0), 'frekuensi' => array_fill(0, 12, 0), 'target' => array_fill(0, 12, 0)];
+        foreach ($zona as $z) {
+            foreach (['menit', 'frekuensi', 'target'] as $f) {
+                foreach ($z[$f] as $i => $v) {
+                    $total[$f][$i] += $v;
+                }
+            }
+        }
+
+        // Pareto 10 teratas setahun, masing-masing zona punya sendiri
+        $paretoZona = [];
+        foreach ($induk as $k) {
+            $x = $rrfTahun->where('zona', $k)->values();
+
+            $paretoZona[] = [
+                'kode'            => $k,
+                'label'           => self::labelZona($k),
+                'total_menit'     => (int) $x->sum('menit'),
+                'total_frekuensi' => $x->count(),
+                'menit'           => array_slice($this->pareto($x, 'menit'), 0, 10),
+                'frekuensi'       => array_slice($this->pareto($x, 'frekuensi'), 0, 10),
+            ];
+        }
+
+        return [
+            'tahun'          => $tahun,
+            'zona'           => array_values($zona),
+            'total'          => $total,
+            'paretoZona'     => $paretoZona,
+            'target_default' => $default,
+        ];
+    }
+
     /**
      * Downtime 12 bulan satu tahun: total + per zona (menit & frekuensi).
      * Bulan yang punya data di tabel history (total > 0) memakai history, selain itu RRF.
@@ -317,15 +463,15 @@ class LaporanMesinService
         }
 
         for ($m = 1; $m <= 12; $m++) {
-            $i    = $m - 1;
-            $rows = $hist->get($y . '-' . $m, collect());
-            $all  = $rows->firstWhere('zona', 'ALL');
-            $zsum = $rows->whereIn('zona', $kode)->sum('menit');
-            $htot = $all ? (int) $all->menit : (int) $zsum;
+            $i      = $m - 1;
+            $rows   = $hist->get($y . '-' . $m, collect());
+            $semua  = $rows->whereNotIn('zona', ['ALL', 'ALL_TARGET']);
+            $all    = $rows->firstWhere('zona', 'ALL');
+            $htot   = $all ? (int) $all->menit : (int) $semua->sum('menit');
 
             if ($htot > 0) {
                 $out['total']['menit'][$i] = $htot;
-                $out['total']['frek'][$i]  = (int) $rows->whereIn('zona', $kode)->sum('frekuensi');
+                $out['total']['frek'][$i]  = (int) $semua->sum('frekuensi');
 
                 foreach ($rows->whereIn('zona', $kode) as $r) {
                     $out['zona'][$r->zona]['menit'][$i] = (int) $r->menit;
@@ -480,7 +626,10 @@ class LaporanMesinService
         return $b['mesin_no'] ?: trim(($b['mesin'] ?? '-') . ' | ' . ($b['lokasi'] ?? '-'));
     }
 
-    /** "3", "4", "3&4" -> "3 & 4"; selain itu apa adanya. */
+    /**
+     * Rapikan kode zona: "3 " -> "3". Penulisan gabungan lama ("3&4") dikembalikan "3 & 4"
+     * supaya TIDAK dianggap zona valid (lihat zonaValid) dan muncul di peringatan "belum terpetakan".
+     */
     public static function normalZona(?string $z): ?string
     {
         $z = strtoupper(preg_replace('/\s+/', '', (string) $z));
@@ -489,7 +638,7 @@ class LaporanMesinService
             return null;
         }
 
-        return in_array($z, ['3', '4', '3&4', '4&3'], true) ? '3 & 4' : $z;
+        return in_array($z, ['3&4', '4&3'], true) ? '3 & 4' : $z;
     }
 
     public static function label(?string $nilai): ?string
@@ -608,7 +757,6 @@ class LaporanMesinService
             'hari'            => (int) $mulai->day,
             'minggu'          => (int) ceil($mulai->day / 7),
             'zona'            => $zona,
-            'sub_zona'        => $this->subUntuk($zona, mb_strtolower($r->machine . ' ' . $r->location), $peta),
             'divisi'          => $zona ? (self::zonaDivisi()[$zona] ?? 'Lainnya') : 'Belum ada zona',
             'line'            => $model ?? (trim((string) $r->location) ?: '-'),
             'lokasi'          => $r->location,
@@ -638,52 +786,50 @@ class LaporanMesinService
     }
 
     /**
-     * Sub-zona (mis. sewing zona 3 / zona 4) dibaca dari menu Zona & Mesin:
-     * nama_line yang termuat di nama mesin / lokasi menentukan sub-zonanya.
-     * Zona tanpa pecahan: sub-zona = zona. Tidak cocok = tetap zona gabungan ('3 & 4').
+     * Peta nama line (menu Zona & Mesin) -> zona tunggal 1..5.
+     * Baris yang zonanya bukan zona valid (mis. data lama "3&4") dilewati, bukan ditebak.
      */
-    private function subUntuk(?string $zona, string $teks, array $peta): ?string
-    {
-        $subs = config('mtc.zona_sub', [])[$zona] ?? null;
-
-        if (!$zona || !$subs) {
-            return $zona;
-        }
-
-        foreach ($peta as $nama => $p) {
-            if ($p['zona'] === $zona && in_array($p['sub'], $subs, true) && mb_strlen($nama) >= 3 && str_contains($teks, $nama)) {
-                return $p['sub'];
-            }
-        }
-
-        return $zona;
-    }
-
     private function petaZona(): array
     {
         $peta = ScheduleZona::withTrashed()
             ->orderByDesc('deleted_at')
             ->get(['zona', 'nama_line'])
+            ->filter(fn ($z) => trim((string) $z->nama_line) !== '')
             ->mapWithKeys(function ($z) {
-                $zona = self::normalZona($z->zona);
-                $raw  = strtoupper(trim((string) $z->zona));
-                $sub  = in_array($raw, config('mtc.zona_sub', [])[$zona] ?? [], true) ? $raw : $zona;
+                $nama = mb_strtolower(trim((string) $z->nama_line));
 
-                return [mb_strtolower(trim($z->nama_line)) => ['zona' => $zona, 'sub' => $sub]];
+                return [$nama => [
+                    'zona'  => self::zonaValid(self::normalZona($z->zona)),
+                    'rapat' => preg_replace('/[\s\-_.]+/u', '', $nama),
+                ]];
             })
+            ->filter(fn ($p) => $p['zona'] !== null)
             ->all();
 
-        uksort($peta, fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+        uksort($peta, fn ($a, $b) => mb_strlen((string) $b) <=> mb_strlen((string) $a));
 
         return $peta;
     }
 
+    /**
+     * Zona sebuah RRF:
+     * 1) nama line di menu Zona & Mesin termuat di nama mesin / lokasi (spasi & tanda hubung diabaikan)
+     * 2) cadangan: kata kunci divisi pelapor / teks (config mtc.divisi_kata), hanya kalau hasilnya zona valid
+     * Selain itu null -> muncul di peringatan "belum terpetakan".
+     */
     private function zonaUntuk($repair, array $peta): ?string
     {
-        $teks = mb_strtolower($repair->machine . ' ' . $repair->location);
+        $teks  = mb_strtolower(trim($repair->machine . ' ' . $repair->location));
+        $rapat = preg_replace('/[\s\-_.]+/u', '', $teks);
 
         foreach ($peta as $nama => $p) {
-            if (mb_strlen($nama) >= 4 && str_contains($teks, $nama)) {
+            $nama = (string) $nama;
+
+            if (mb_strlen($nama) < 3) {
+                continue;
+            }
+
+            if (str_contains($teks, $nama) || (mb_strlen($p['rapat']) >= 3 && str_contains($rapat, $p['rapat']))) {
                 return $p['zona'];
             }
         }
@@ -691,14 +837,18 @@ class LaporanMesinService
         $divisi = mb_strtolower((string) $repair->division_pelapor);
 
         foreach (config('mtc.divisi_kata', []) as $kata => $zona) {
-            if (str_contains($divisi, $kata)) {
-                return $zona;
+            $z = self::zonaValid(self::normalZona((string) $zona));
+
+            if ($z && str_contains($divisi, (string) $kata)) {
+                return $z;
             }
         }
 
         foreach (config('mtc.divisi_kata', []) as $kata => $zona) {
-            if (str_contains($teks, $kata)) {
-                return $zona;
+            $z = self::zonaValid(self::normalZona((string) $zona));
+
+            if ($z && str_contains($teks, (string) $kata)) {
+                return $z;
             }
         }
 
@@ -735,6 +885,13 @@ class LaporanMesinService
             $hasil[(string) $t->zona] = $this->targetHarian($t, $hariBulan);
         }
 
+        // belum ada target -> default per hari
+        foreach (array_keys(self::zonaDivisi()) as $k) {
+            $k = (string) $k;
+
+            $hasil[$k] ??= array_fill(0, $hariBulan, (int) config('mtc.target_default_hari', 10));
+        }
+
         return $hasil;
     }
 
@@ -764,11 +921,23 @@ class LaporanMesinService
     {
         $kelompok = $baris
             ->groupBy(fn ($b) => mb_strtolower($b['problem']))
-            ->map(fn (Collection $g) => [
-                'problem'   => $g->first()['problem'],
-                'menit'     => $g->sum('menit'),
-                'frekuensi' => $g->count(),
-            ])
+            ->map(function (Collection $g) {
+                $div = $g->groupBy('divisi')
+                    ->map(fn (Collection $d, $nama) => [
+                        'divisi'    => (string) $nama,
+                        'menit'     => $d->sum('menit'),
+                        'frekuensi' => $d->count(),
+                    ])
+                    ->sortByDesc('menit')->values()->all();
+
+                return [
+                    'problem'    => $g->first()['problem'],
+                    'menit'      => $g->sum('menit'),
+                    'frekuensi'  => $g->count(),
+                    'divisi'     => collect($div)->pluck('divisi')->implode(', '),
+                    'per_divisi' => $div,
+                ];
+            })
             ->sortByDesc($metrik)
             ->values();
 

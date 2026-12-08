@@ -45,27 +45,11 @@ class MtcWeeklyController extends Controller
     }
 
     /** Halaman Weekly Report (Resume + Laporan + Klasifikasi + Pengaturan). */
-    public function index(Request $request, LaporanWeeklyService $service)
+    public function index(Request $request)
     {
-        $peran = $this->peran($request);
+        $this->peran($request);
 
-        $sekarang = Carbon::now('Asia/Jakarta');
-        $tahun    = min(2100, max(2020, (int) $request->input('tahun', $sekarang->year)));
-        $bulan    = min(12, max(1, (int) $request->input('bulan', $sekarang->month)));
-        $lantai   = $this->lantai($request);
-
-        return Inertia::render('Mtc/Laporan/Weekly', [
-            'laporan'  => $service->laporan($tahun, $bulan, $lantai),
-            'filters'  => ['tahun' => $tahun, 'bulan' => $bulan, 'lantai' => $lantai],
-            'lantaiOptions' => collect(LaporanWeeklyService::lantaiList())
-                ->map(fn ($l, $kode) => ['kode' => $kode, 'label' => $l['label']])
-                ->values(),
-            'peran'    => $peran,
-            'bisaEdit' => $peran === 'admin',
-            'kategori' => collect(LaporanWeeklyService::KATEGORI)
-                ->map(fn ($label, $kode) => ['kode' => $kode, 'label' => $label])
-                ->values(),
-        ]);
+        return redirect('/mtc/laporan?' . http_build_query(['tab' => 'weekly'] + $request->only('tahun', 'bulan', 'lantai')));
     }
 
     /** Admin: jumlah mesin, waktu normal, target, hari libur satu bulan. */

@@ -670,6 +670,7 @@ Route::middleware(['auth', 'role:admin,pimpinan'])->group(function () {
 
             Route::put('/type/{type}', [MachineController::class, 'update'])
                 ->whereNumber('type')->name('update');
+            Route::post('/machines/zona', [MachineController::class, 'setZona']);
         });
 
         // Hapus dan import: hanya admin

@@ -250,7 +250,7 @@ const HEADERS = [
     'Negara', 'Tahun', 'Start Ops', 'Supplier', 'Kontak', 'Ket.', 'Panel KWH', 'Aksi',
 ];
 
-export default function Index({ types, filters = {}, options }) {
+export default function Index({ types, filters = {}, options, zonaOptions = [] }) {
     const { flash, auth } = usePage().props;
     const isAdmin = auth?.user?.role === 'admin';
 

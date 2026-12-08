@@ -52,13 +52,31 @@ class MachineController extends Controller
             ->paginate(25)
             ->withQueryString();
 
+        // ringkasan zona per jenis: [{zona: '3', n: 20}, {zona: null, n: 5}]
+        $ringkas = Machine::whereIn('machine_type_id', $types->pluck('id'))
+            ->selectRaw('machine_type_id, zona, COUNT(*) as n')
+            ->groupBy('machine_type_id', 'zona')
+            ->get()
+            ->groupBy('machine_type_id');
+
+        $types->getCollection()->transform(function ($t) use ($ringkas) {
+            $t->zona_ringkas = ($ringkas[$t->id] ?? collect())
+                ->map(fn ($r) => ['zona' => $r->zona, 'n' => (int) $r->n])
+                ->values();
+
+            return $t;
+        });
+
         $opt = fn (string $col) => MachineType::whereNotNull($col)
             ->distinct()->orderBy($col)->pluck($col);
 
         return Inertia::render('Machines/Index', [
-            'types'   => $types,
-            'filters' => $request->only('nama_alat', 'merk', 'negara_pembuat', 'panel_monitor_kwh', 'search'),
-            'options' => [
+            'types'       => $types,
+            'filters'     => $request->only('nama_alat', 'merk', 'negara_pembuat', 'panel_monitor_kwh', 'search'),
+            'zonaOptions' => collect(config('mtc.zona_divisi', []))
+                ->map(fn ($nama, $kode) => ['kode' => (string) $kode, 'label' => "Zona {$kode} - {$nama}"])
+                ->values(),
+            'options'     => [
                 'nama_alat'         => $opt('nama_alat'),
                 'merk'              => $opt('merk'),
                 'negara_pembuat'    => $opt('negara_pembuat'),
@@ -71,7 +89,7 @@ class MachineController extends Controller
     {
         return response()->json([
             'type'     => $type,
-            'machines' => $type->machines()->orderBy('no_kontrol')->get(['id', 'no_kontrol', 'barcode']),
+            'machines' => $type->machines()->orderBy('no_kontrol')->get(['id', 'no_kontrol', 'barcode', 'zona']),
         ]);
     }
 
@@ -586,6 +604,32 @@ class MachineController extends Controller
             ->get();
 
         return Inertia::render('Machines/PrintBarcodes', ['machines' => $machines]);
+    }
+
+    /** Set zona banyak unit: per jenis mesin (type_id) dan/atau unit terpilih (ids). zona kosong = hapus. */
+    public function setZona(Request $request)
+    {
+        abort_unless($request->user()?->role === 'admin', 403);
+
+        $data = $request->validate([
+            'zona'    => ['nullable', Rule::in(array_map('strval', array_keys(config('mtc.zona_divisi', []))))],
+            'type_id' => 'nullable|integer|exists:machine_types,id',
+            'ids'     => 'nullable|array',
+            'ids.*'   => 'integer',
+        ]);
+
+        abort_if(empty($data['type_id']) && empty($data['ids']), 422, 'Tidak ada unit yang dipilih.');
+
+        $n = Machine::query()
+            ->when(!empty($data['type_id']), fn ($q) => $q->where('machine_type_id', $data['type_id']))
+            ->when(!empty($data['ids']), fn ($q) => $q->whereIn('id', $data['ids']))
+            ->update(['zona' => $data['zona'] ?: null]);
+
+        if ($request->expectsJson()) {
+            return response()->json(['updated' => $n]);
+        }
+
+        return back()->with('success', "{$n} unit diset ke " . ($data['zona'] ? "Zona {$data['zona']}" : 'tanpa zona') . '.');
     }
 
     public function printAll(Request $request)

@@ -21,15 +21,23 @@ class MtcTargetController extends Controller
         $tahun    = min(2100, max(2020, (int) $request->input('tahun', $sekarang->year)));
         $bulan    = min(12, max(1, (int) $request->input('bulan', $sekarang->month)));
 
-        $ada = MtcDowntimeTarget::where('tahun', $tahun)->where('bulan', $bulan)->get()->keyBy('zona');
+        $ada     = MtcDowntimeTarget::where('tahun', $tahun)->where('bulan', $bulan)->get()->keyBy('zona');
+        $default = (int) config('mtc.target_default_hari', 10);
 
-        $baris = collect(LaporanMesinService::zonaDivisi())
-            ->map(fn ($divisi, $zona) => [
-                'zona'         => (string) $zona,
-                'divisi'       => $divisi,
-                'target_awal'  => $ada->get((string) $zona)?->target_awal,
-                'target_akhir' => $ada->get((string) $zona)?->target_akhir,
-            ])
+        // Zona 1, 2, 3, 4, 5 (3 dan 4 terpisah). Belum ada target tersimpan -> tampil default.
+        $baris = collect(LaporanMesinService::zonaTarget())
+            ->map(function ($label, $zona) use ($ada, $default) {
+                $zona = (string) $zona;
+                $row  = $ada->get($zona);
+
+                return [
+                    'zona'         => $zona,
+                    // Target.jsx sudah menulis "Zona {zona} - {divisi}", jadi ambil nama divisinya saja
+                    'divisi'       => explode(' - ', $label, 2)[1] ?? $label,
+                    'target_awal'  => $row ? $row->target_awal : $default,
+                    'target_akhir' => $row ? $row->target_akhir : $default,
+                ];
+            })
             ->values();
 
         return Inertia::render('Mtc/Laporan/Target', [
@@ -40,16 +48,16 @@ class MtcTargetController extends Controller
         ]);
     }
 
-    /** Admin: simpan target 4 zona sekaligus untuk satu bulan. */
+    /** Admin: simpan target semua zona sekaligus untuk satu bulan. */
     public function simpan(Request $request)
     {
         abort_unless($request->user()?->role === 'admin', 403);
 
         $data = $request->validate([
-            'tahun'                => ['required', 'integer', 'between:2020,2100'],
-            'bulan'                => ['required', 'integer', 'between:1,12'],
-            'target'               => ['required', 'array'],
-            'target.*.zona'        => ['required', Rule::in(array_keys(LaporanMesinService::zonaDivisi()))],
+            'tahun'                 => ['required', 'integer', 'between:2020,2100'],
+            'bulan'                 => ['required', 'integer', 'between:1,12'],
+            'target'                => ['required', 'array'],
+            'target.*.zona'         => ['required', Rule::in(array_map('strval', array_keys(LaporanMesinService::zonaTarget())))],
             'target.*.target_awal'  => ['nullable', 'integer', 'min:0', 'max:100000'],
             'target.*.target_akhir' => ['nullable', 'integer', 'min:0', 'max:100000'],
         ], [
@@ -62,7 +70,7 @@ class MtcTargetController extends Controller
             $awal  = $t['target_awal'] ?? null;
             $akhir = $t['target_akhir'] ?? null;
 
-            // Dua-duanya kosong = target zona itu dihapus.
+            // Dua-duanya kosong = target zona itu dihapus (grafik kembali memakai default).
             if ($awal === null && $akhir === null) {
                 MtcDowntimeTarget::where($kunci)->delete();
                 continue;

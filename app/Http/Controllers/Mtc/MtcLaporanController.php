@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Mtc;
 
 use App\Http\Controllers\Controller;
 use App\Services\LaporanMesinService;
+use App\Services\LaporanWeeklyService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -15,8 +16,8 @@ class MtcLaporanController extends Controller
         abort_unless(in_array($request->user()?->role, ['admin', 'pimpinan'], true), 403);
     }
 
-    /** Dashboard pareto, daily per line, mingguan, activity perbaikan, sparepart. */
-    public function index(Request $request, LaporanMesinService $service)
+    /** Dashboard: downtime per zona, pareto per zona, MTTR/MTBF, weekly (+ grafik tahunan), per zona, list problem. */
+    public function index(Request $request, LaporanMesinService $service, LaporanWeeklyService $weekly)
     {
         $this->izin($request);
 
@@ -24,18 +25,37 @@ class MtcLaporanController extends Controller
         $tahun    = min(2100, max(2020, (int) $request->input('tahun', $sekarang->year)));
         $bulan    = min(12, max(1, (int) $request->input('bulan', $sekarang->month)));
 
-        $zona = $request->filled('zona') ? LaporanMesinService::normalZona($request->input('zona')) : null;
+        $lantai = (int) $request->input('lantai', 1);
+        $lantai = isset(LaporanWeeklyService::lantaiList()[$lantai]) ? $lantai : 1;
 
-        if ($zona !== null && !array_key_exists($zona, LaporanMesinService::zonaDivisi())) {
-            $zona = null;
-        }
+        // Filter zona sudah tidak dipakai: semua zona selalu tampil.
+        $laporan = $service->laporanBulanan($tahun, $bulan);
+
+        // satu kali query setahun, dipakai grafik zona, pareto zona, MTTR/MTBF, dan weekly tahunan
+        $rows = $service->ambil(
+            Carbon::create($tahun, 1, 1, 0, 0, 0, 'Asia/Jakarta')->utc(),
+            Carbon::create($tahun, 12, 31, 23, 59, 59, 'Asia/Jakarta')->utc(),
+            true
+        );
+
+        $laporan['zonaTahun'] = $service->zonaTahunan($tahun, $rows);
+        $laporan['mttrMtbf']  = $weekly->mttrMtbfTahunan($tahun, $rows);
+
+        $peran = $request->user()->role;
 
         return Inertia::render('Mtc/Laporan/Index', [
-            'laporan' => $service->laporanBulanan($tahun, $bulan, $zona),
-            'filters' => ['tahun' => $tahun, 'bulan' => $bulan, 'zona' => $zona ?? ''],
-            'zonaOptions' => collect(LaporanMesinService::zonaDivisi())
-                ->map(fn ($nama, $kode) => ['kode' => (string) $kode, 'label' => "Zona {$kode} - {$nama}"])
-                ->values(),
+            'laporan' => $laporan,
+            'filters' => ['tahun' => $tahun, 'bulan' => $bulan, 'lantai' => $lantai],
+
+            // data tab Weekly
+            'weekly'         => $weekly->laporan($tahun, $bulan, $lantai),
+            'weeklyTahunan'  => $weekly->tahunan($tahun, $lantai, $rows),
+            'lantaiOptions'  => collect(LaporanWeeklyService::lantaiList())
+                ->map(fn ($l, $kode) => ['kode' => $kode, 'label' => $l['label']])->values(),
+            'kategori'       => collect(LaporanWeeklyService::KATEGORI)
+                ->map(fn ($label, $kode) => ['kode' => $kode, 'label' => $label])->values(),
+            'peran'          => $peran,
+            'bisaEdit'       => $peran === 'admin',
         ]);
     }
 

@@ -164,7 +164,6 @@ const pctOf = (a, b) => (b > 0 ? (a / b) * 100 : 0);
 | CSS HALAMAN
 ------------------------------------------------------------------ */
 const DASHBOARD_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
 .dash-root {
     font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
