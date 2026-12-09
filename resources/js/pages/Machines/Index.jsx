@@ -1,8 +1,5 @@
 import Sidebar from '@/Components/Sidebar';
-import MachineImportModal from '@/Components/MachineImportModal';
-import MachineFormModal from '@/Components/MachineFormModal';
 import MachineUnitsModal from '@/Components/MachineUnitsModal';
-import axios from 'axios';
 import React, { useEffect, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 
@@ -10,19 +7,6 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 | ICON
 ------------------------------------------------------------------ */
 const ICONS = {
-    plus: { sw: 2, paths: ['M12 5v14M5 12h14'] },
-    edit: {
-        paths: [
-            'M16.862 3.487a2.25 2.25 0 013.182 3.182L8.25 18.463 4 19.5l1.037-4.25L16.862 3.487z',
-            'M15 5l4 4',
-        ],
-    },
-    trash: {
-        paths: [
-            'M4.5 7.5h15M9.75 3.75h4.5l1.5 3.75h-7.5l1.5-3.75zM6.75 7.5v11.25A1.5 1.5 0 008.25 20.25h7.5a1.5 1.5 0 001.5-1.5V7.5',
-            'M10 11v5.5M14 11v5.5',
-        ],
-    },
     eye: {
         paths: [
             'M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z',
@@ -34,6 +18,7 @@ const ICONS = {
     check: { sw: 2.6, paths: ['M5 12.5l4.5 4.5L19 7.5'] },
     download: { sw: 2, paths: ['M12 3v12m0 0 4-4m-4 4-4-4', 'M5 21h14'] },
     upload: { sw: 2, paths: ['M12 16V4m0 0 4 4m-4-4-4 4', 'M5 20h14'] },
+    sync: { sw: 2, paths: ['M20 11a8 8 0 10-2.3 5.7', 'M20 4v7h-7'] },
     print: {
         paths: [
             'M6 9V3.75h12V9M6 18H4.5A1.5 1.5 0 013 16.5v-6A1.5 1.5 0 014.5 9h15a1.5 1.5 0 011.5 1.5v6a1.5 1.5 0 01-1.5 1.5H18',
@@ -57,12 +42,6 @@ const ICONS = {
         paths: [
             'M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z',
             'M14 3v5h5',
-        ],
-    },
-    qr: {
-        paths: [
-            'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z',
-            'M14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z',
         ],
     },
 };
@@ -132,7 +111,7 @@ function Filter({ label, value, options = [], onChange }) {
     );
 }
 
-/* Toast (success / warning) */
+/* Toast (success / warning / error) */
 function Toast({ tone = 'emerald', title, message, onClose, icon }) {
     const tones = {
         emerald: { bar: 'from-emerald-400 to-green-600', ico: 'bg-emerald-50 text-emerald-600' },
@@ -163,81 +142,75 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
                 <Icon type="close" className="h-4 w-4" />
             </button>
 
-            {/* progress bar auto-close */}
             <span className="idx-progress absolute bottom-0 left-0 h-0.5 w-full origin-left bg-slate-200" />
         </div>
     );
 }
 
-/* Dialog konfirmasi (menggantikan ConfirmModal, tetap satu file) */
-function ConfirmDialog({ dialog, busy, onCancel }) {
+/* Modal: set zona seluruh unit satu jenis mesin */
+function ZonaTypeModal({ type, zonaOptions, onClose }) {
+    const [zona, setZona] = useState('');
+    const [busy, setBusy] = useState(false);
+
     useEffect(() => {
-        if (!dialog) return;
-        const onKey = (e) => e.key === 'Escape' && !busy && onCancel();
+        const onKey = (e) => e.key === 'Escape' && !busy && onClose();
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [dialog, busy, onCancel]);
+    }, [busy, onClose]);
 
-    if (!dialog) return null;
-
-    const red = dialog.tone === 'red';
+    const simpan = () => {
+        setBusy(true);
+        router.post(
+            '/machines/zona',
+            { type_id: type.id, zona },
+            {
+                preserveScroll: true,
+                onSuccess: onClose,
+                onFinish: () => setBusy(false),
+            }
+        );
+    };
 
     return (
         <div
-            onClick={() => !busy && onCancel()}
-            className="idx-fade fixed inset-0 z-[130] flex items-center justify-center overflow-y-auto bg-slate-950/50 px-4 py-6 backdrop-blur-sm"
+            onClick={() => !busy && onClose()}
+            className="idx-fade fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/50 px-4 backdrop-blur-sm"
         >
             <div
                 onClick={(e) => e.stopPropagation()}
-                role="alertdialog"
-                aria-modal="true"
-                className="idx-pop w-full max-w-md overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl shadow-slate-950/30"
+                className="idx-pop w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
             >
-                <div className="px-6 pb-2 pt-6 text-center">
-                    <div className="relative mx-auto mb-4 flex h-16 w-16 items-center justify-center">
-                        <span
-                            className={`idx-ping absolute inset-0 rounded-full ${
-                                red ? 'bg-red-400/40' : 'bg-blue-400/40'
-                            }`}
-                        />
-                        <span
-                            className={`relative flex h-16 w-16 items-center justify-center rounded-full ${
-                                red
-                                    ? 'bg-gradient-to-br from-red-50 to-rose-100 text-red-600'
-                                    : 'bg-gradient-to-br from-blue-50 to-indigo-100 text-blue-600'
-                            }`}
-                        >
-                            <Icon type={red ? 'trash' : 'alert'} className="h-7 w-7" />
-                        </span>
-                    </div>
+                <h3 className="text-base font-bold text-slate-900">Set zona seluruh unit</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                    {type.nama_alat} (Asset {type.no_asset}) · {type.machines_count} unit akan diset ke zona
+                    yang dipilih. Untuk membagi ke dua zona, gunakan ikon mata (lihat unit).
+                </p>
 
-                    <h3 className="text-lg font-bold tracking-tight text-slate-900">{dialog.title}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-500">{dialog.message}</p>
-                </div>
+                <select value={zona} onChange={(e) => setZona(e.target.value)} className={`${selectClass} mt-4`}>
+                    <option value="">Kosongkan zona</option>
+                    {zonaOptions.map((z) => (
+                        <option key={z.kode} value={z.kode}>
+                            {z.label}
+                        </option>
+                    ))}
+                </select>
 
-                <div className="mt-4 flex items-center gap-2 border-t border-slate-100 bg-slate-50 px-6 py-4">
+                <div className="mt-5 flex gap-2">
                     <button
                         type="button"
-                        onClick={onCancel}
+                        onClick={onClose}
                         disabled={busy}
-                        className="flex-1 cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50"
+                        className="flex-1 cursor-pointer rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                     >
                         Batal
                     </button>
                     <button
                         type="button"
-                        onClick={() => dialog.onConfirm?.()}
+                        onClick={simpan}
                         disabled={busy}
-                        className={`flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 ${
-                            red
-                                ? 'bg-gradient-to-r from-red-500 to-rose-600 shadow-red-500/30'
-                                : 'bg-gradient-to-r from-blue-600 to-indigo-600 shadow-blue-500/30'
-                        }`}
+                        className="flex-1 cursor-pointer rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
                     >
-                        {busy && (
-                            <span className="idx-spin h-4 w-4 rounded-full border-2 border-white/40 border-t-white" />
-                        )}
-                        {busy ? 'Memproses...' : dialog.confirmLabel}
+                        {busy ? 'Menyimpan...' : 'Simpan'}
                     </button>
                 </div>
             </div>
@@ -245,10 +218,10 @@ function ConfirmDialog({ dialog, busy, onCancel }) {
     );
 }
 
-const HEADERS = [
-    'No', 'Nama Alat', 'Qty', 'Merk', 'No. Kontrol', 'Model', 'Electric',
-    'Negara', 'Tahun', 'Start Ops', 'Supplier', 'Kontak', 'Ket.', 'Panel KWH', 'Aksi',
-];
+// Kolom = data QMOS (+ Zona yang diatur di aplikasi)
+const HEADERS = ['No', 'Divisi', 'Kategori', 'Nama Alat', 'No. Asset', 'Qty', 'No. Mesin', 'Zona', 'Aksi'];
+
+const firstError = (errs) => Object.values(errs || {})[0] || 'Terjadi kesalahan.';
 
 export default function Index({ types, filters = {}, options, zonaOptions = [] }) {
     const { flash, auth } = usePage().props;
@@ -257,23 +230,18 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
     const [showSidebar, setShowSidebar] = useState(false);
     const [f, setF] = useState(filters);
     const [search, setSearch] = useState(filters.search || '');
-    const [hasil, setHasil] = useState(true); // tutup kotak hasil import
+    const [hasil, setHasil] = useState(true); // tutup kotak hasil sinkron
 
-    // import excel
-    const [importInfo, setImportInfo] = useState(null);
+    // sinkron QMOS
+    const [syncing, setSyncing] = useState(false);
     const [uploading, setUploading] = useState(false);
-    const [uploadError, setUploadError] = useState('');
-
-    // tambah / edit
-    const [showForm, setShowForm] = useState(false);
-    const [editing, setEditing] = useState(null); // null = mode tambah
-
-    // hapus
-    const [confirmDialog, setConfirmDialog] = useState(null);
-    const [confirmBusy, setConfirmBusy] = useState(false);
+    const [errorMessage, setErrorMessage] = useState('');
 
     // pop up unit & QR
     const [unitTypeId, setUnitTypeId] = useState(null);
+
+    // set zona satu jenis mesin
+    const [zonaType, setZonaType] = useState(null);
 
     // toast
     const [showSuccess, setShowSuccess] = useState(false);
@@ -293,10 +261,10 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
     }, [showSuccess]);
 
     useEffect(() => {
-        if (!uploadError) return;
-        const timer = setTimeout(() => setUploadError(''), 6000);
+        if (!errorMessage) return;
+        const timer = setTimeout(() => setErrorMessage(''), 7000);
         return () => clearTimeout(timer);
-    }, [uploadError]);
+    }, [errorMessage]);
 
     /* ---------------- FILTER ---------------- */
     const apply = (patch) => {
@@ -317,71 +285,42 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
         router.get('/machines', {}, { preserveState: true, replace: true });
     };
 
-    /* ---------------- IMPORT ---------------- */
-    const pilihFile = async (e) => {
+    /* ---------------- SINKRON QMOS ---------------- */
+    const sinkron = () => {
+        setHasil(true);
+        setErrorMessage('');
+
+        router.post(
+            '/machines/qmos-sync',
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setSyncing(true),
+                onError: (errs) => setErrorMessage(firstError(errs)),
+                onFinish: () => setSyncing(false),
+            }
+        );
+    };
+
+    const pilihFile = (e) => {
         const file = e.target.files[0];
         e.target.value = '';
         if (!file) return;
 
-        setUploading(true);
-        setUploadError('');
         setHasil(true);
+        setErrorMessage('');
 
-        const fd = new FormData();
-        fd.append('file', file);
-
-        try {
-            const { data } = await axios.post('/machines/import/preview', fd);
-            setImportInfo(data);
-        } catch (err) {
-            setUploadError(
-                err.response?.data?.errors?.file?.[0] ||
-                    err.response?.data?.message ||
-                    'Gagal membaca file.'
-            );
-        } finally {
-            setUploading(false);
-        }
-    };
-
-    /* ---------------- TAMBAH / EDIT / HAPUS ---------------- */
-    const openCreate = () => {
-        setEditing(null);
-        setShowForm(true);
-    };
-
-    const openEdit = (t) => {
-        setEditing(t);
-        setShowForm(true);
-    };
-
-    const closeForm = () => {
-        setShowForm(false);
-        setEditing(null);
-    };
-
-    const closeConfirm = () => {
-        if (confirmBusy) return;
-        setConfirmDialog(null);
-    };
-
-    const confirmDelete = (t) => {
-        setConfirmDialog({
-            title: 'Hapus jenis mesin?',
-            message: `Apakah kamu yakin ingin menghapus ${t.nama_alat} (${t.no_kontrol_raw}) beserta ${t.machines_count} unitnya? Tindakan ini tidak dapat dibatalkan.`,
-            confirmLabel: 'Ya, Hapus',
-            tone: 'red',
-            onConfirm: () => {
-                setConfirmBusy(true);
-                router.delete(`/machines/type/${t.id}`, {
-                    preserveScroll: true,
-                    onFinish: () => {
-                        setConfirmBusy(false);
-                        setConfirmDialog(null);
-                    },
-                });
-            },
-        });
+        router.post(
+            '/machines/qmos-import',
+            { file },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onStart: () => setUploading(true),
+                onError: (errs) => setErrorMessage(firstError(errs)),
+                onFinish: () => setUploading(false),
+            }
+        );
     };
 
     const result = flash?.import_result;
@@ -394,7 +333,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
         {
             label: 'Total jenis mesin',
             value: types.total,
-            hint: adaFilter ? 'Sesuai filter aktif' : 'Seluruh inventaris',
+            hint: adaFilter ? 'Sesuai filter aktif' : 'Seluruh inventaris (data QMOS)',
             icon: 'box',
             tone: 'from-blue-500 to-indigo-600',
             soft: 'bg-blue-50 text-blue-600',
@@ -427,6 +366,8 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
 
     const delay = (ms) => ({ animationDelay: `${ms}ms` });
 
+    const td = 'border-b border-r border-slate-100 px-3 py-2.5';
+
     return (
         <>
             <Sidebar open={showSidebar} onClose={() => setShowSidebar(false)} />
@@ -440,7 +381,6 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                 @keyframes idxFloat { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(30px,-24px,0) scale(1.08); } }
                 @keyframes idxFloatReverse { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(-34px,22px,0) scale(1.1); } }
                 @keyframes idxShimmer { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
-                @keyframes idxPing { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(1.6); opacity: 0; } }
                 @keyframes idxSpin { to { transform: rotate(360deg); } }
                 @keyframes idxProgress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
                 @keyframes idxRow { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
@@ -452,7 +392,6 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                 .idx-float { animation: idxFloat 14s ease-in-out infinite; }
                 .idx-float-reverse { animation: idxFloatReverse 17s ease-in-out infinite; }
                 .idx-shimmer { background-size: 200% 100%; animation: idxShimmer 6s linear infinite; }
-                .idx-ping { animation: idxPing 1.8s ease-out infinite; }
                 .idx-spin { animation: idxSpin .8s linear infinite; }
                 .idx-progress { animation: idxProgress 4s linear forwards; }
                 .idx-row { animation: idxRow .45s cubic-bezier(.22,1,.36,1) both; }
@@ -464,7 +403,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
 
                 @media (prefers-reduced-motion: reduce) {
                     .idx-rise, .idx-fade, .idx-pop, .idx-slide, .idx-float, .idx-float-reverse,
-                    .idx-shimmer, .idx-ping, .idx-progress, .idx-row { animation: none !important; }
+                    .idx-shimmer, .idx-progress, .idx-row { animation: none !important; }
                 }
             `}</style>
 
@@ -503,7 +442,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                     Daftar Inventaris Mesin
                                 </h1>
                                 <p className="truncate text-xs text-blue-200/80">
-                                    Data jenis mesin, unit & QR code
+                                    Data mesin dari QMOS, zona & QR code
                                 </p>
                             </div>
                         </div>
@@ -512,7 +451,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                     <div className="idx-shimmer h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 via-cyan-300 to-blue-400" />
                 </header>
 
-                {/* MAIN: full width, ikut lebar layar saat zoom out */}
+                {/* MAIN */}
                 <main className="w-full flex-1 px-3 py-4 sm:px-5 2xl:px-8">
                     {/* STAT CARDS */}
                     <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -559,7 +498,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                     )}
                                 </div>
                                 <p className="mt-1 text-[11px] text-slate-400">
-                                    Kelola jenis mesin, lihat unit, dan cetak QR code.
+                                    Data mesin mengikuti QMOS. Atur zona unit, lihat unit, dan cetak QR code.
                                 </p>
                             </div>
 
@@ -583,8 +522,9 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                 {isAdmin && (
                                     <>
                                         <label
+                                            title="Import file CSV hasil export QMOS"
                                             className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3.5 text-xs font-semibold text-violet-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-violet-100 active:translate-y-0 ${
-                                                uploading ? 'pointer-events-none opacity-60' : ''
+                                                uploading || syncing ? 'pointer-events-none opacity-60' : ''
                                             }`}
                                         >
                                             {uploading ? (
@@ -592,10 +532,10 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                             ) : (
                                                 <Icon type="upload" className="h-4 w-4" />
                                             )}
-                                            {uploading ? 'Membaca file…' : 'Import Excel'}
+                                            {uploading ? 'Mengimpor…' : 'Import CSV QMOS'}
                                             <input
                                                 type="file"
-                                                accept=".xlsx,.xls,.csv"
+                                                accept=".csv,.txt"
                                                 onChange={pilihFile}
                                                 className="hidden"
                                             />
@@ -603,12 +543,18 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
 
                                         <button
                                             type="button"
-                                            onClick={openCreate}
-                                            className="group relative inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/40 active:translate-y-0"
+                                            onClick={sinkron}
+                                            disabled={syncing || uploading}
+                                            title="Tarik data terbaru dari API QMOS"
+                                            className="group relative inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/40 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
                                         >
                                             <span className="pointer-events-none absolute inset-y-0 -left-full w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent transition-all duration-700 group-hover:left-[150%]" />
-                                            <Icon type="plus" className="relative h-4 w-4 transition-transform duration-300 group-hover:rotate-90" />
-                                            <span className="relative">Tambah</span>
+                                            {syncing ? (
+                                                <span className="idx-spin relative h-4 w-4 rounded-full border-2 border-white/40 border-t-white" />
+                                            ) : (
+                                                <Icon type="sync" className="relative h-4 w-4" />
+                                            )}
+                                            <span className="relative">{syncing ? 'Menyinkron…' : 'Sinkron QMOS'}</span>
                                         </button>
                                     </>
                                 )}
@@ -616,7 +562,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                         </div>
                     </div>
 
-                    {/* HASIL IMPORT */}
+                    {/* HASIL SINKRON */}
                     {result && hasil && (
                         <div className={`idx-pop relative mb-4 overflow-hidden p-4 ${card}`}>
                             <div className="absolute left-0 top-0 h-full w-1 bg-gradient-to-b from-emerald-400 to-green-600" />
@@ -626,9 +572,12 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                 </span>
 
                                 <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-bold text-slate-800">Import selesai</p>
+                                    <p className="text-sm font-bold text-slate-800">Sinkronisasi QMOS selesai</p>
                                     <p className="mt-0.5 text-sm text-slate-500">
-                                        {result.types} jenis mesin baru, {result.machines} unit baru ditambahkan.
+                                        {result.rows} baris dibaca · {result.types_new} jenis baru · {result.units_new} unit baru ·{' '}
+                                        {result.units_updated} unit diperbarui
+                                        {result.skipped > 0 && ` · ${result.skipped} baris dilewati (No Mesin belum ada di QMOS)`}
+                                        .
                                     </p>
 
                                     {result.warnings?.length > 0 && (
@@ -654,17 +603,27 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
 
                     {/* FILTER */}
                     <div style={delay(340)} className={`idx-rise mb-4 p-4 ${card}`}>
-                        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                            <Filter label="Nama Alat" value={f.nama_alat} options={options?.nama_alat}
-                                onChange={(v) => apply({ nama_alat: v })} />
-                            <Filter label="Merk" value={f.merk} options={options?.merk}
-                                onChange={(v) => apply({ merk: v })} />
-                            <Filter label="Negara Pembuat" value={f.negara_pembuat} options={options?.negara_pembuat}
-                                onChange={(v) => apply({ negara_pembuat: v })} />
-                            <Filter label="Panel Monitor KWH" value={f.panel_monitor_kwh} options={options?.panel_monitor_kwh}
-                                onChange={(v) => apply({ panel_monitor_kwh: v })} />
+                        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                            <Filter label="Divisi" value={f.divisi} options={options?.divisi}
+                                onChange={(v) => apply({ divisi: v })} />
 
-                            <Field label="Cari">
+                            <Field label="Zona">
+                                <select
+                                    value={f.zona || ''}
+                                    onChange={(e) => apply({ zona: e.target.value })}
+                                    className={selectClass}
+                                >
+                                    <option value="">Semua</option>
+                                    <option value="-">Belum ada zona</option>
+                                    {zonaOptions.map((z) => (
+                                        <option key={z.kode} value={z.kode}>
+                                            {z.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </Field>
+
+                            <Field label="No. Mesin">
                                 <div className="relative">
                                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
                                         <Icon type="search" className="h-4 w-4" />
@@ -674,7 +633,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                         value={search}
                                         onChange={(e) => setSearch(e.target.value)}
                                         onKeyDown={(e) => e.key === 'Enter' && apply({ search })}
-                                        placeholder="Model / no. kontrol, Enter"
+                                        placeholder="Ketik no. mesin, Enter"
                                         className={inputClass}
                                     />
                                 </div>
@@ -725,7 +684,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                                         {adaFilter
                                                             ? 'Tidak ada mesin yang cocok dengan filter. Coba reset filter.'
                                                             : isAdmin
-                                                            ? 'Klik Tambah atau Import Excel untuk mengisi data mesin.'
+                                                            ? 'Klik Sinkron QMOS atau Import CSV QMOS untuk mengisi data mesin.'
                                                             : 'Belum ada data mesin.'}
                                                     </p>
                                                 </div>
@@ -738,73 +697,63 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                                 style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
                                                 className="idx-row group transition-colors duration-200 even:bg-slate-50/50 hover:bg-blue-50/50"
                                             >
-                                                <td className="border-b border-r border-slate-100 bg-slate-50/80 px-3 py-2.5 text-center font-semibold text-slate-500">
+                                                <td className={`${td} bg-slate-50/80 text-center font-semibold text-slate-500`}>
                                                     {nomorAwal + i}
                                                 </td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 font-semibold text-slate-800">
-                                                    {t.nama_alat}
+                                                <td className={`${td} whitespace-nowrap text-slate-600`}>{t.divisi}</td>
+                                                <td className={`${td} text-center`}>
+                                                    {t.kategori && (
+                                                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                                            {t.kategori}
+                                                        </span>
+                                                    )}
                                                 </td>
-                                                <td className="border-b border-r border-slate-100 px-3 py-2.5 text-center">
+                                                <td className={`${td} whitespace-nowrap font-semibold text-slate-800`}>{t.nama_alat}</td>
+                                                <td className={`${td} text-center font-medium text-slate-600`}>{t.no_asset}</td>
+                                                <td className={`${td} text-center`}>
                                                     <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-600">
                                                         {t.machines_count}
                                                     </span>
                                                 </td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 text-slate-600">{t.merk}</td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 font-medium text-slate-700">{t.no_kontrol_raw}</td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 text-slate-600">{t.model_type}</td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 text-slate-600">{t.electric_consumption}</td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 text-slate-600">{t.negara_pembuat}</td>
-                                                <td className="border-b border-r border-slate-100 px-3 py-2.5 text-center text-slate-600">{t.tahun_pembuatan}</td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 text-center text-slate-600">{t.start_operasional}</td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 text-slate-600">
-                                                    {t.supplier_name}
-                                                    {(t.supplier_active || t.supplier_repair) && (
-                                                        <span className="ml-1.5 inline-flex gap-1 align-middle">
-                                                            {t.supplier_active && (
-                                                                <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600">Active</span>
-                                                            )}
-                                                            {t.supplier_repair && (
-                                                                <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-600">Repair</span>
-                                                            )}
-                                                        </span>
-                                                    )}
+                                                <td className={`${td} whitespace-nowrap font-mono text-xs font-medium text-slate-700`}>{t.no_kontrol_raw}</td>
+
+                                                {/* ZONA */}
+                                                <td className={`${td} whitespace-nowrap`}>
+                                                    <div className="flex flex-wrap gap-1">
+                                                        {(t.zona_ringkas ?? []).map((z) => (
+                                                            <span
+                                                                key={z.zona ?? 'kosong'}
+                                                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                                                    z.zona ? 'bg-violet-50 text-violet-600' : 'bg-amber-50 text-amber-600'
+                                                                }`}
+                                                            >
+                                                                {z.zona ? `Z${z.zona}` : 'Belum'} · {z.n}
+                                                            </span>
+                                                        ))}
+                                                    </div>
                                                 </td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 text-slate-600">{t.kontak_person}</td>
-                                                <td className="min-w-[120px] border-b border-r border-slate-100 px-3 py-2.5 text-slate-500">{t.keterangan}</td>
-                                                <td className="whitespace-nowrap border-b border-r border-slate-100 px-3 py-2.5 text-slate-600">{t.panel_monitor_kwh}</td>
+
                                                 <td className="border-b border-slate-100 px-3 py-2.5">
                                                     <div className="flex items-center justify-center gap-1.5">
                                                         <button
                                                             type="button"
-                                                            title="Lihat unit & QR"
-                                                            aria-label="Lihat unit dan QR"
+                                                            title="Lihat unit, zona & QR"
+                                                            aria-label="Lihat unit, zona dan QR"
                                                             onClick={() => setUnitTypeId(t.id)}
                                                             className={`${iconBtn} bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white hover:shadow-blue-500/30`}
                                                         >
                                                             <Icon type="eye" />
                                                         </button>
                                                         {isAdmin && (
-                                                            <>
-                                                                <button
-                                                                    type="button"
-                                                                    title="Edit data"
-                                                                    aria-label="Edit data"
-                                                                    onClick={() => openEdit(t)}
-                                                                    className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-700 hover:text-white hover:shadow-slate-500/30`}
-                                                                >
-                                                                    <Icon type="edit" />
-                                                                </button>
-
-                                                                <button
-                                                                    type="button"
-                                                                    title="Hapus data"
-                                                                    aria-label="Hapus data"
-                                                                    onClick={() => confirmDelete(t)}
-                                                                    className={`${iconBtn} bg-red-50 text-red-600 hover:bg-red-600 hover:text-white hover:shadow-red-500/30`}
-                                                                >
-                                                                    <Icon type="trash" />
-                                                                </button>
-                                                            </>
+                                                            <button
+                                                                type="button"
+                                                                title="Set zona seluruh unit"
+                                                                aria-label="Set zona"
+                                                                onClick={() => setZonaType(t)}
+                                                                className={`${iconBtn} bg-violet-50 text-violet-600 hover:bg-violet-600 hover:text-white hover:shadow-violet-500/30`}
+                                                            >
+                                                                <Icon type="layers" />
+                                                            </button>
                                                         )}
                                                     </div>
                                                 </td>
@@ -867,39 +816,32 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                 />
             )}
 
-            {/* TOAST ERROR UPLOAD */}
-            {uploadError && (
+            {/* TOAST ERROR SINKRON / IMPORT */}
+            {errorMessage && (
                 <Toast
                     tone="red"
                     icon="alert"
-                    title="Import gagal"
-                    message={uploadError}
-                    onClose={() => setUploadError('')}
+                    title="Gagal"
+                    message={errorMessage}
+                    onClose={() => setErrorMessage('')}
                 />
             )}
 
-            {/* MODAL TAMBAH / EDIT */}
-            {showForm && (
-                <MachineFormModal
-                    key={editing?.id ?? 'new'}
-                    mesin={editing}
-                    options={options}
-                    onClose={closeForm}
-                />
-            )}
-
-            {/* MODAL PEMETAAN KOLOM IMPORT */}
-            {importInfo && (
-                <MachineImportModal initial={importInfo} onClose={() => setImportInfo(null)} />
-            )}
-
-            {/* POP UP UNIT & QR */}
+            {/* POP UP UNIT, ZONA & QR */}
             {unitTypeId && (
-                <MachineUnitsModal typeId={unitTypeId} onClose={() => setUnitTypeId(null)} />
+                <MachineUnitsModal
+                    typeId={unitTypeId}
+                    zonaOptions={zonaOptions}
+                    canEdit={isAdmin}
+                    onChanged={() => router.reload({ only: ['types'], preserveScroll: true })}
+                    onClose={() => setUnitTypeId(null)}
+                />
             )}
 
-            {/* KONFIRMASI HAPUS */}
-            <ConfirmDialog dialog={confirmDialog} busy={confirmBusy} onCancel={closeConfirm} />
+            {/* SET ZONA SATU JENIS */}
+            {zonaType && (
+                <ZonaTypeModal type={zonaType} zonaOptions={zonaOptions} onClose={() => setZonaType(null)} />
+            )}
         </>
     );
 }

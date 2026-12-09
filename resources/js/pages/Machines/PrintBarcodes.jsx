@@ -100,6 +100,14 @@ function ScanFrame({ children, className = '' }) {
     );
 }
 
+/* QR: pakai gambar dari QMOS kalau ada (m.qr_image), kalau tidak dibuat dari barcode */
+function QrView({ m }) {
+    if (m.qr_image) {
+        return <img src={m.qr_image} alt={`QR ${m.no_kontrol}`} className="h-full w-full object-contain" />;
+    }
+    return <StyledQr value={String(m.barcode ?? m.no_kontrol)} />;
+}
+
 /* Baris info kecil: label di kiri, nilai di kanan */
 function InfoRow({ label, value, mono = false }) {
     return (
@@ -129,7 +137,8 @@ export default function PrintBarcodes({ machines = [] }) {
 
     /* ---------- field mesin ---------- */
     const namaAlat = (m) => m.type?.nama_alat ?? 'Lainnya';
-    const merkOf = (m) => m.merk ?? m.type?.merk ?? '-';
+    const divisiOf = (m) => m.type?.divisi ?? '-';
+    const assetOf = (m) => m.type?.no_asset ?? '-';
     const noKontrol = (m) => m.no_kontrol ?? '-';
 
     /* ---------- derived ---------- */
@@ -149,7 +158,8 @@ export default function PrintBarcodes({ machines = [] }) {
                 !q ||
                 String(m.no_kontrol ?? '').toLowerCase().includes(q) ||
                 String(m.barcode ?? '').toLowerCase().includes(q) ||
-                String(merkOf(m)).toLowerCase().includes(q) ||
+                String(divisiOf(m)).toLowerCase().includes(q) ||
+                String(assetOf(m)).toLowerCase().includes(q) ||
                 namaAlat(m).toLowerCase().includes(q);
             return okTipe && okQuery;
         });
@@ -200,6 +210,15 @@ export default function PrintBarcodes({ machines = [] }) {
     };
 
     const downloadSvg = (m) => {
+        const img = qrRef.current?.querySelector('img');
+        if (img) {
+            const a = document.createElement('a');
+            a.href = img.src;
+            a.download = `qr-${noKontrol(m)}`;
+            a.click();
+            showToast('QR berhasil diunduh');
+            return;
+        }
         const svg = qrRef.current?.querySelector('svg');
         if (!svg) return;
         const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
@@ -385,7 +404,7 @@ export default function PrintBarcodes({ machines = [] }) {
                                 <input
                                     value={query}
                                     onChange={(e) => setQuery(e.target.value)}
-                                    placeholder="Cari nama alat, merk, atau no kontrol..."
+                                    placeholder="Cari nama alat, divisi, asset, atau no mesin..."
                                     className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-10 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                                 />
                                 {query && (
@@ -504,7 +523,7 @@ export default function PrintBarcodes({ machines = [] }) {
                                             <ScanFrame>
                                                 <div className="rounded-xl bg-white p-2.5 shadow-sm">
                                                     <div className="h-[140px] w-[140px]">
-                                                        <StyledQr value={String(m.barcode)} />
+                                                        <QrView m={m} />
                                                     </div>
                                                 </div>
                                             </ScanFrame>
@@ -517,8 +536,9 @@ export default function PrintBarcodes({ machines = [] }) {
                                         {/* INFO MESIN */}
                                         <div className="mt-3.5 w-full divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/70">
                                             <InfoRow label="Nama Alat" value={namaAlat(m)} />
-                                            <InfoRow label="Merk" value={merkOf(m)} />
-                                            <InfoRow label="No. Kontrol" value={noKontrol(m)} mono />
+                                            <InfoRow label="Divisi" value={divisiOf(m)} />
+                                            <InfoRow label="No. Asset" value={assetOf(m)} />
+                                            <InfoRow label="No. Mesin" value={noKontrol(m)} mono />
                                         </div>
 
                                         <div className="mt-3 flex w-full items-center justify-center gap-1.5 border-t border-slate-100 pt-3">
@@ -579,7 +599,7 @@ export default function PrintBarcodes({ machines = [] }) {
                                     className="w-full truncate font-semibold"
                                     style={{ fontSize: '5.5pt', color: NAVY }}
                                 >
-                                    Merk: {merkOf(m)}
+                                    {divisiOf(m)} · Asset {assetOf(m)}
                                 </div>
                                 <div
                                     className="mt-[0.8mm] w-full truncate font-mono font-bold"
@@ -623,7 +643,7 @@ export default function PrintBarcodes({ machines = [] }) {
                                     <ScanFrame>
                                         <div className="p-1">
                                             <div className="h-[216px] w-[216px]">
-                                                <StyledQr value={String(preview.barcode)} />
+                                                <QrView m={preview} />
                                             </div>
                                         </div>
                                     </ScanFrame>
@@ -633,8 +653,9 @@ export default function PrintBarcodes({ machines = [] }) {
                                 {/* INFO MESIN */}
                                 <div className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/70">
                                     <InfoRow label="Nama Alat" value={namaAlat(preview)} />
-                                    <InfoRow label="Merk" value={merkOf(preview)} />
-                                    <InfoRow label="No. Kontrol" value={noKontrol(preview)} mono />
+                                    <InfoRow label="Divisi" value={divisiOf(preview)} />
+                                    <InfoRow label="No. Asset" value={assetOf(preview)} />
+                                    <InfoRow label="No. Mesin" value={noKontrol(preview)} mono />
                                 </div>
 
                                 <p className="mt-2 break-all rounded-xl bg-slate-50 px-3 py-2 text-center font-mono text-[11px] text-slate-500">

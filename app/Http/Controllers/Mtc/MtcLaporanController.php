@@ -47,9 +47,12 @@ class MtcLaporanController extends Controller
             'laporan' => $laporan,
             'filters' => ['tahun' => $tahun, 'bulan' => $bulan, 'lantai' => $lantai],
 
-            // data tab Weekly
-            'weekly'         => $weekly->laporan($tahun, $bulan, $lantai),
-            'weeklyTahunan'  => $weekly->tahunan($tahun, $lantai, $rows),
+            // data tab Weekly: semua lantai sekaligus
+            'weekly'         => collect(array_keys(LaporanWeeklyService::lantaiList()))
+                ->map(fn ($kode) => $weekly->laporan($tahun, $bulan, (int) $kode))
+                ->values(),
+            'weeklyTahunan'  => $weekly->tahunanSemuaLantai($tahun, $rows),
+            'weeklyMingguan' => $weekly->mingguanSemuaLantai($tahun, $bulan),
             'lantaiOptions'  => collect(LaporanWeeklyService::lantaiList())
                 ->map(fn ($l, $kode) => ['kode' => $kode, 'label' => $l['label']])->values(),
             'kategori'       => collect(LaporanWeeklyService::KATEGORI)

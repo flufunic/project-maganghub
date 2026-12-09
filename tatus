@@ -1,0 +1,10 @@
+[1mdiff --git a/.gitignore b/.gitignore[m
+[1mindex b71b1ea..375f02f 100644[m
+[1m--- a/.gitignore[m
+[1m+++ b/.gitignore[m
+[36m@@ -22,3 +22,4 @@[m
+ Homestead.json[m
+ Homestead.yaml[m
+ Thumbs.db[m
+[32m+[m[32m*.sql[m
+\ No newline at end of file[m

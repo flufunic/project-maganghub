@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import { AlertTriangle, ClipboardList, Plus, Printer, Save, Settings, Trash2, X } from 'lucide-react';
 
-import { Grafik, angka, desimal } from './GrafikMtc';
+import { angka, desimal } from './GrafikMtc';
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
@@ -70,30 +70,16 @@ function TabelResume({ kolom, grup }) {
     );
 }
 
+/* Grafik per lantai dihapus: sudah ada grafik L1 & L2 sekaligus di atas (Weekly tahunan & mingguan). */
 function Resume({ laporan, kategori }) {
     const { minggu, bulan, setting } = laporan;
 
     if (!minggu.length) return <p className="px-4 py-12 text-center text-sm text-slate-400">Belum ada data.</p>;
 
     const kolom = [...minggu.map((w) => ({ label: `W${w.minggu}`, d: w })), { label: 'Bulan', d: bulan }];
-    const labels = minggu.map((w) => `W${w.minggu}`);
-    const tetap = (v) => minggu.map(() => v);
 
     return (
         <div className="space-y-5 p-4 sm:p-5">
-            <div className="grid gap-4 lg:grid-cols-3">
-                {[
-                    ['Efektifitas mesin (%)', minggu.map((w) => w.eff_mesin), setting.target_eff_mesin, '#2563eb'],
-                    ['Efektifitas waktu (%)', minggu.map((w) => w.eff_waktu), setting.target_eff_waktu, '#10b981'],
-                    ['MTTR (menit)', minggu.map((w) => w.mttr), setting.target_mttr, '#8b5cf6'],
-                ].map(([judul, nilai, target, warna]) => (
-                    <div key={judul} className="rounded-2xl border border-slate-100 p-3">
-                        <h3 className="text-sm font-bold text-slate-900">{judul}</h3>
-                        <Grafik labels={labels} seri={[{ nama: 'Aktual', warna, nilai: nilai.map((v) => v ?? 0) }]} garis={[{ nama: `Target ${desimal(target)}`, warna: '#f59e0b', nilai: tetap(Number(target)) }]} fmt={desimal} />
-                    </div>
-                ))}
-            </div>
-
             <TabelResume
                 kolom={kolom}
                 grup={[
@@ -417,13 +403,11 @@ function Pengaturan({ laporan, onTutup }) {
 
 /* ---------- PANEL (dipakai di tab Weekly pada Laporan Problem Mesin) ---------- */
 
-export default function WeeklyPanel({ laporan, filters, bisaEdit, peran, kategori = [], lantaiOptions = [] }) {
+export default function WeeklyPanel({ laporan, bisaEdit, peran, kategori = [], tampilPeringatan = true }) {
     const [tab, setTab] = useState('resume');
     const [atur, setAtur] = useState(false);
     const { periode, bulan, setting } = laporan;
     const kunci = `${periode.tahun}-${periode.bulan}-${periode.lantai}`;
-
-    const ubahFilter = (patch) => router.get('/mtc/laporan', { ...filters, ...patch }, { preserveState: true, preserveScroll: true, replace: true });
 
     return (
         <div className="space-y-4 p-4 sm:p-5">
@@ -431,15 +415,12 @@ export default function WeeklyPanel({ laporan, filters, bisaEdit, peran, kategor
                 <div className="flex items-center gap-3">
                     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><ClipboardList className="h-5 w-5" /></span>
                     <div>
-                        <h2 className="text-sm font-bold text-slate-900">Weekly Report Maintenance</h2>
-                        <p className="text-[11px] text-slate-500">{setting.plant} · {setting.jumlah_mesin} mesin · {BULAN[periode.bulan - 1]} {periode.tahun} · {laporan.lantai.zona}</p>
+                        <h2 className="text-sm font-bold text-slate-900">Weekly Report Maintenance · {laporan.lantai.label}</h2>
+                        <p className="text-[11px] text-slate-500">{setting.jumlah_mesin} mesin · {BULAN[periode.bulan - 1]} {periode.tahun} · {laporan.lantai.zona}</p>
                     </div>
                 </div>
 
                 <div className="flex items-center gap-2 print:hidden">
-                    <select className={selectCls} value={filters.lantai} onChange={(e) => ubahFilter({ lantai: e.target.value })} aria-label="Lantai">
-                        {lantaiOptions.map((l) => <option key={l.kode} value={l.kode}>{l.label}</option>)}
-                    </select>
                     {bisaEdit && (
                         <button type="button" onClick={() => setAtur(true)} title="Pengaturan" className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"><Settings className="h-4 w-4" /></button>
                     )}
@@ -454,7 +435,7 @@ export default function WeeklyPanel({ laporan, filters, bisaEdit, peran, kategor
                 </div>
             )}
 
-            {laporan.lantai.tanpa_zona > 0 && (
+            {tampilPeringatan && laporan.lantai.tanpa_zona > 0 && (
                 <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                     <p>{laporan.lantai.tanpa_zona} RRF bulan ini belum terpetakan ke zona sehingga tidak masuk hitungan. Cek nama line di menu Zona &amp; Mesin.</p>

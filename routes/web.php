@@ -664,28 +664,14 @@ Route::middleware(['auth', 'role:admin,pimpinan'])->group(function () {
         Route::get('/type/{type}/units', [MachineController::class, 'units'])
             ->whereNumber('type')->name('units');
 
-        // Tambah dan edit: admin dan pimpinan
-        Route::middleware('role:admin,pimpinan')->group(function () {
-            Route::post('/type', [MachineController::class, 'store'])->name('store');
-
-            Route::put('/type/{type}', [MachineController::class, 'update'])
-                ->whereNumber('type')->name('update');
-            Route::post('/machines/zona', [MachineController::class, 'setZona']);
-        });
-
-        // Hapus dan import: hanya admin
+        // Set zona dan sinkron QMOS: hanya admin
         Route::middleware('role:admin')->group(function () {
-            Route::delete('/type/{type}', [MachineController::class, 'destroy'])
-                ->whereNumber('type')->name('destroy');
+            Route::post('/zona', [MachineController::class, 'setZona'])->name('zona');
 
-            Route::post('/import/preview', [MachineController::class, 'importPreview'])
-                ->name('import.preview');
-
-            Route::post('/import', [MachineController::class, 'import'])
-                ->name('import');
+            Route::post('/qmos-sync', [MachineController::class, 'syncQmos'])->name('qmos.sync');
+            Route::post('/qmos-import', [MachineController::class, 'importCsv'])->name('qmos.import');
         });
     });
-
 });
 
 

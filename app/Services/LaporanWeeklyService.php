@@ -325,6 +325,42 @@ class LaporanWeeklyService
         return ['total' => $total, 'lantai' => $lantai];
     }
 
+    /** Grafik tahunan efisiensi untuk SEMUA lantai sekaligus (urutan sesuai config/mtc.php). */
+    public function tahunanSemuaLantai(int $tahun, Collection $rrf): array
+    {
+        $out = [];
+
+        foreach (self::lantaiList() as $kode => $def) {
+            $out[] = $this->tahunan($tahun, (int) $kode, $rrf);
+        }
+
+        return $out;
+    }
+
+    /** Efisiensi per minggu (W1..W5) untuk SEMUA lantai pada bulan terpilih. */
+    public function mingguanSemuaLantai(int $tahun, int $bulan): array
+    {
+        $out = [];
+
+        foreach (self::lantaiList() as $kode => $def) {
+            $l = $this->laporan($tahun, $bulan, (int) $kode);
+
+            $out[] = [
+                'kode'             => (int) $kode,
+                'label'            => $def['label'],
+                'target_eff_mesin' => (float) $l['setting']['target_eff_mesin'],
+                'target_eff_waktu' => (float) $l['setting']['target_eff_waktu'],
+                'minggu'           => array_map(fn ($w) => [
+                    'minggu'    => $w['minggu'],
+                    'eff_mesin' => $w['eff_mesin'],
+                    'eff_waktu' => $w['eff_waktu'],
+                ], $l['minggu']),
+            ];
+        }
+
+        return $out;
+    }
+
     /* ================================================================
      | LABEL ZONA
      ================================================================ */

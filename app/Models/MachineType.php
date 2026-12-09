@@ -3,9 +3,14 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * Jenis mesin = satu "No. Asset" di QMOS.
+ * Semua kolom berasal dari QMOS (qty & no_kontrol_raw dihitung otomatis dari unit).
+ */
 class MachineType extends Model
 {
     use SoftDeletes;
@@ -13,9 +18,13 @@ class MachineType extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'supplier_active' => 'boolean',
-        'supplier_repair' => 'boolean',
+        'qmos_synced_at' => 'datetime',
     ];
+
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(MachineCategory::class, 'machine_category_id');
+    }
 
     public function machines(): HasMany
     {

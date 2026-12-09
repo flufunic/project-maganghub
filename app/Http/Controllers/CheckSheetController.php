@@ -163,20 +163,20 @@ class CheckSheetController extends Controller
     {
         $kode = Str::upper(trim($kode));
 
-        // 1) Kode MESIN (QR / input manual) -> Index berisi 1 mesin itu saja
+        // 1) Kode MESIN (QR / input manual) -> langsung ke halaman Show
         $sheet = CheckSheet::with('line')->where('kode', $kode)->first();
 
         if ($sheet && $sheet->line) {
             $this->bukaAkses($sheet->line);
             $this->ingatMesin($sheet->line->id, $sheet->id);
 
-            return redirect()->route('check-sheets.line', [
-                $sheet->line->kode,
-                'mesin' => $sheet->id,
-            ]);
+            return redirect()->route('check-sheets.show', [
+                'check_sheet' => $sheet->id,
+                'line_id'     => $sheet->line->id,
+            ], 303);
         }
 
-        // 2) Kode LINE (barcode lama) -> tidak tahu mesin yang mana
+        // 2) Kode LINE (barcode lama)
         $line = Line::where('kode', $kode)->first();
 
         if ($line) {
@@ -184,20 +184,21 @@ class CheckSheetController extends Controller
 
             $idMesin = CheckSheet::where('line_id', $line->id)->pluck('id');
 
+            // Line hanya punya 1 mesin -> langsung ke Show
             if ($idMesin->count() === 1) {
                 $this->ingatMesin($line->id, $idMesin->first());
 
-                return redirect()->route('check-sheets.line', [
-                    $line->kode,
-                    'mesin' => $idMesin->first(),
-                ]);
+                return redirect()->route('check-sheets.show', [
+                    'check_sheet' => $idMesin->first(),
+                    'line_id'     => $line->id,
+                ], 303);
             }
 
-            // banyak mesin: tampilkan daftar untuk memilih
+            // Banyak mesin -> tetap tampilkan daftar untuk memilih
             return redirect()->route('check-sheets.line', [
                 $line->kode,
                 'semua' => 1,
-            ]);
+            ], 303);
         }
 
         return null;

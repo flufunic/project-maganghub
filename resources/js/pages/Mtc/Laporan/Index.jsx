@@ -25,6 +25,10 @@ const TABS = [
 const WARNA_ZONA = { '1': '#2563eb', '2': '#10b981', '3': '#8b5cf6', '4': '#ec4899', '5': '#06b6d4', lama: '#94a3b8' };
 const warnaZona = (kode) => WARNA_ZONA[String(kode)] ?? '#94a3b8';
 
+/** Warna per lantai & target untuk grafik tab Weekly. */
+const WARNA_LANTAI = ['#2563eb', '#10b981', '#8b5cf6'];
+const WARNA_TARGET = ['#f59e0b', '#ef4444', '#f97316'];
+
 const jumlah = (a) => a.reduce((x, y) => x + Number(y || 0), 0);
 
 const langkahBulat = (v) => {
@@ -425,17 +429,18 @@ function MttrMtbf({ data, tahun }) {
     );
 }
 
-/* ---------- TAB WEEKLY: GRAFIK TAHUNAN ---------- */
+/* ---------- TAB WEEKLY: GRAFIK GARIS (multi lantai) ---------- */
 
-/** Grafik garis 12 bulan, nilai null = putus (tidak digambar). Sumbu Y menyesuaikan data. */
-function GrafikGaris({ seri, fmt = desimal, batasAtas = null }) {
+/** Grafik garis banyak seri. nilai null = putus. `labels` bebas (12 bulan atau W1..W5). */
+function GrafikGaris({ seri, labels = BLN, fmt = desimal, batasAtas = null }) {
     const W = 560, H = 240, L = 46, R = 14, T = 14, B = 26;
     const iw = W - L - R;
     const ih = H - T - B;
+    const n = labels.length;
 
     const semua = seri.flatMap((s) => s.nilai).filter((v) => v != null).map(Number);
 
-    if (!semua.length) return <Kosong>Belum ada data pada tahun ini.</Kosong>;
+    if (!semua.length) return <Kosong>Belum ada data pada periode ini.</Kosong>;
 
     let lo = Math.min(...semua);
     let hi = Math.max(...semua);
@@ -453,7 +458,7 @@ function GrafikGaris({ seri, fmt = desimal, batasAtas = null }) {
     if (batasAtas != null) hi = Math.min(hi, batasAtas);
 
     const y = (v) => T + ih - ((v - lo) / (hi - lo)) * ih;
-    const x = (i) => L + (iw / 11) * i;
+    const x = (i) => L + (n > 1 ? (iw / (n - 1)) * i : iw / 2);
     const ticks = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4);
 
     const segmen = (nilai) => {
@@ -485,16 +490,16 @@ function GrafikGaris({ seri, fmt = desimal, batasAtas = null }) {
                     </g>
                 ))}
 
-                {BLN.map((b, i) => <text key={b} x={x(i)} y={T + ih + 16} fontSize="10" textAnchor="middle" fill="#475569">{b}</text>)}
+                {labels.map((b, i) => <text key={b} x={x(i)} y={T + ih + 16} fontSize="10" textAnchor="middle" fill="#475569">{b}</text>)}
 
                 {seri.map((s) => (
                     <g key={s.nama}>
-                        {segmen(s.nilai).map((pts, n) => (
-                            <polyline key={n} points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke={s.warna} strokeWidth="2" strokeDasharray={s.putus ? '6 5' : '0'} strokeLinejoin="round" />
+                        {segmen(s.nilai).map((pts, k) => (
+                            <polyline key={k} points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke={s.warna} strokeWidth="2" strokeDasharray={s.putus ? '6 5' : '0'} strokeLinejoin="round" />
                         ))}
                         {!s.putus && s.nilai.map((v, i) => v == null ? null : (
                             <circle key={i} cx={x(i)} cy={y(Number(v))} r="3" fill="#fff" stroke={s.warna} strokeWidth="1.8">
-                                <title>{`${s.nama} ${BLN[i]}: ${fmt(v)}`}</title>
+                                <title>{`${s.nama} ${labels[i]}: ${fmt(v)}`}</title>
                             </circle>
                         ))}
                     </g>
@@ -512,64 +517,55 @@ function GrafikGaris({ seri, fmt = desimal, batasAtas = null }) {
     );
 }
 
+/** Garis target: satu garis kalau semua lantai sama, kalau beda satu garis per lantai. */
+const seriTarget = (list, ambil) => {
+    const ref = ambil(list[0]);
+    const sama = list.every((l) => ambil(l).every((v, i) => v === ref[i]));
+
+    if (sama) return [{ nama: 'Target', warna: WARNA_TARGET[0], nilai: ref, putus: true }];
+
+    return list.map((l, i) => ({ nama: `Target ${l.label}`, warna: WARNA_TARGET[i % 3], nilai: ambil(l), putus: true }));
+};
+
+const BlokGrafik = ({ judul, ket, children }) => (
+    <div className="rounded-2xl border border-slate-100 p-3">
+        <h4 className="text-sm font-bold text-slate-900">{judul}</h4>
+        <p className="mb-1 text-[11px] text-slate-400">{ket}</p>
+        {children}
+    </div>
+);
+
+/* ---------- WEEKLY TAHUNAN: semua lantai sekaligus ---------- */
+
 function WeeklyTahunan({ data }) {
-    if (!data) return null;
+    if (!Array.isArray(data) || !data.length) return null;
 
-    const nol = (a) => a.map((v) => v ?? 0);
+    const tahun = data[0].tahun;
 
-    const Blok = ({ judul, ket, children }) => (
-        <div className="rounded-2xl border border-slate-100 p-3">
-            <h4 className="text-sm font-bold text-slate-900">{judul}</h4>
-            <p className="mb-1 text-[11px] text-slate-400">{ket}</p>
-            {children}
-        </div>
-    );
-
-    const baris = [
-        ['Downtime (menit)', data.downtime, angka, null, null],
-        ['Frekuensi (kali)', data.frekuensi, angka, null, null],
-        ['MTTR (menit)', data.mttr, desimal, data.target_mttr, 'maks'],
-        ['Eff. mesin (%)', data.eff_mesin, desimal, data.target_eff_mesin, 'min'],
-        ['Eff. waktu (%)', data.eff_waktu, desimal, data.target_eff_waktu, 'min'],
+    const grafik = (kunci, kunciTarget) => [
+        ...data.map((l, i) => ({ nama: l.label, warna: WARNA_LANTAI[i % 3], nilai: l[kunci] })),
+        ...seriTarget(data, (l) => l[kunciTarget]),
     ];
+
+    const baris = data.flatMap((l) => [
+        [`${l.label} · Eff. mesin (%)`, l.eff_mesin, l.target_eff_mesin],
+        [`${l.label} · Eff. waktu (%)`, l.eff_waktu, l.target_eff_waktu],
+    ]);
 
     return (
         <section className="border-b border-slate-100 p-4 sm:p-5">
-            <h3 className="mb-0.5 text-sm font-bold text-slate-900">Grafik tahunan {data.tahun} · {data.label}</h3>
+            <h3 className="mb-0.5 text-sm font-bold text-slate-900">Grafik tahunan {tahun} · {data.map((l) => l.label).join(' & ')}</h3>
             <p className="mb-3 text-xs text-slate-400">
-                Ikut lantai yang dipilih di bawah. Target diambil dari Pengaturan weekly tiap bulan. Bulan tanpa RRF terverifikasi tidak digambar.
+                Semua lantai tampil sekaligus. Target diambil dari Pengaturan weekly tiap bulan. Bulan tanpa RRF terverifikasi tidak digambar.
             </p>
 
             <div className="grid gap-4 lg:grid-cols-2">
-                <Blok judul="Efisiensi mesin (%)" ket="Garis kuning putus-putus = target efisiensi mesin.">
-                    <GrafikGaris
-                        batasAtas={100}
-                        seri={[
-                            { nama: 'Eff. mesin', warna: '#2563eb', nilai: data.eff_mesin },
-                            { nama: 'Target', warna: '#f59e0b', nilai: data.target_eff_mesin, putus: true },
-                        ]}
-                    />
-                </Blok>
-                <Blok judul="Efisiensi waktu (%)" ket="Garis kuning putus-putus = target efisiensi waktu.">
-                    <GrafikGaris
-                        batasAtas={100}
-                        seri={[
-                            { nama: 'Eff. waktu', warna: '#10b981', nilai: data.eff_waktu },
-                            { nama: 'Target', warna: '#f59e0b', nilai: data.target_eff_waktu, putus: true },
-                        ]}
-                    />
-                </Blok>
-                <Blok judul="Downtime (menit)" ket="Total downtime lantai per bulan.">
-                    <Grafik labels={BLN} seri={[{ nama: 'Downtime', warna: '#8b5cf6', nilai: nol(data.downtime) }]} garis={[]} fmt={angka} />
-                </Blok>
-                <Blok judul="MTTR (menit / kejadian)" ket="Kuning = target MTTR.">
-                    <Grafik
-                        labels={BLN}
-                        seri={[{ nama: 'MTTR', warna: '#06b6d4', nilai: nol(data.mttr) }]}
-                        garis={[{ nama: 'Target MTTR', warna: '#f59e0b', nilai: nol(data.target_mttr) }]}
-                        fmt={desimal}
-                    />
-                </Blok>
+                <BlokGrafik judul="Efisiensi mesin (%)" ket="Garis kuning putus-putus = target.">
+                    <GrafikGaris batasAtas={100} seri={grafik('eff_mesin', 'target_eff_mesin')} />
+                </BlokGrafik>
+                <BlokGrafik judul="Efisiensi waktu (%)" ket="Garis kuning putus-putus = target.">
+                    <GrafikGaris batasAtas={100} seri={grafik('eff_waktu', 'target_eff_waktu')} />
+                </BlokGrafik>
             </div>
 
             <div className="mt-3 overflow-x-auto rounded-2xl border border-slate-100">
@@ -581,15 +577,15 @@ function WeeklyTahunan({ data }) {
                         </tr>
                     </thead>
                     <tbody>
-                        {baris.map(([label, arr, fmt, tgt, tipe]) => (
+                        {baris.map(([label, arr, tgt]) => (
                             <tr key={label} className="hover:bg-blue-50/40">
                                 <Td className="whitespace-nowrap font-semibold text-slate-700">{label}</Td>
                                 {arr.map((v, i) => {
-                                    const lewat = tgt && v != null && tgt[i] != null && (tipe === 'maks' ? v > tgt[i] : v < tgt[i]);
+                                    const lewat = v != null && tgt[i] != null && v < tgt[i];
 
                                     return (
                                         <Td key={i} className={`px-2 text-center ${v != null ? 'font-semibold' : 'text-slate-300'} ${lewat ? 'bg-rose-50 !text-rose-600' : ''}`}>
-                                            {v != null ? fmt(v) : '·'}
+                                            {v != null ? desimal(v) : '·'}
                                         </Td>
                                     );
                                 })}
@@ -597,6 +593,37 @@ function WeeklyTahunan({ data }) {
                         ))}
                     </tbody>
                 </table>
+            </div>
+        </section>
+    );
+}
+
+/* ---------- WEEKLY MINGGUAN: W1..W5 bulan terpilih, semua lantai ---------- */
+
+function WeeklyMingguan({ data, periode }) {
+    if (!Array.isArray(data) || !data.length || !data[0].minggu.length) return null;
+
+    const labels = data[0].minggu.map((w) => `W${w.minggu}`);
+
+    const grafik = (kunci, kunciTarget) => [
+        ...data.map((l, i) => ({ nama: l.label, warna: WARNA_LANTAI[i % 3], nilai: l.minggu.map((w) => w[kunci]) })),
+        ...seriTarget(data.map((l) => ({ ...l, t: labels.map(() => l[kunciTarget]) })), (l) => l.t),
+    ];
+
+    return (
+        <section className="border-b border-slate-100 p-4 sm:p-5">
+            <h3 className="mb-0.5 text-sm font-bold text-slate-900">Grafik mingguan · {BULAN[periode.bulan - 1]} {periode.tahun}</h3>
+            <p className="mb-3 text-xs text-slate-400">
+                W1 = tgl 1-7, W2 = 8-14, W3 = 15-21, W4 = 22-28, W5 = 29 dst. Semua lantai tampil sekaligus.
+            </p>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+                <BlokGrafik judul="Efisiensi mesin (%)" ket="Garis kuning putus-putus = target.">
+                    <GrafikGaris labels={labels} batasAtas={100} seri={grafik('eff_mesin', 'target_eff_mesin')} />
+                </BlokGrafik>
+                <BlokGrafik judul="Efisiensi waktu (%)" ket="Garis kuning putus-putus = target.">
+                    <GrafikGaris labels={labels} batasAtas={100} seri={grafik('eff_waktu', 'target_eff_waktu')} />
+                </BlokGrafik>
             </div>
         </section>
     );
@@ -831,7 +858,7 @@ function ListProblem({ data }) {
 
 /* ---------- HALAMAN ---------- */
 
-export default function Index({ laporan, filters, weekly, weeklyTahunan, lantaiOptions = [], kategori = [], peran, bisaEdit }) {
+export default function Index({ laporan, filters, weekly, weeklyTahunan, weeklyMingguan, lantaiOptions = [], kategori = [], peran, bisaEdit }) {
     const [tab, setTab] = useState(() => {
         if (typeof window === 'undefined') return 'downtime';
 
@@ -930,10 +957,15 @@ export default function Index({ laporan, filters, weekly, weeklyTahunan, lantaiO
                             <MttrMtbf data={mttrMtbf} tahun={periode.tahun} />
                         </div>
                     )}
-                    {tab === 'weekly' && weekly && (
+                    {tab === 'weekly' && weekly?.length > 0 && (
                         <>
                             <WeeklyTahunan data={weeklyTahunan} />
-                            <MtcWeeklyPanel laporan={weekly} filters={filters} bisaEdit={bisaEdit} peran={peran} kategori={kategori} lantaiOptions={lantaiOptions} />
+                            <WeeklyMingguan data={weeklyMingguan} periode={periode} />
+                            {weekly.map((w, i) => (
+                                <div key={w.periode.lantai} className={i > 0 ? 'border-t border-slate-100' : ''}>
+                                    <MtcWeeklyPanel laporan={w} bisaEdit={bisaEdit} peran={peran} kategori={kategori} tampilPeringatan={i === 0} />
+                                </div>
+                            ))}
                         </>
                     )}
                     {tab === 'divisi' && (

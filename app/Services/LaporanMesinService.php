@@ -9,6 +9,7 @@ use App\Models\RrfAnalysis;
 use App\Models\ScheduleZona;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use App\Models\Machine;
 
 /**
  * Laporan mesin (pengganti Excel "Reduce Pareto Problem Mesin") dari RRF "terverifikasi".
@@ -712,7 +713,8 @@ class LaporanMesinService
 
     public function ambil(?Carbon $dariUtc = null, ?Carbon $sampaiUtc = null, bool $ringan = false): Collection
     {
-        $peta = $this->petaZona();
+        $peta  = $this->petaZona();
+        $mesin = $this->petaMesin();
 
         return Rrf::query()
             ->with($ringan ? ['mtcRepair', 'photos'] : ['mtcRepair', 'parts', 'photos'])
@@ -728,12 +730,12 @@ class LaporanMesinService
                 }
             })
             ->get()
-            ->map(fn (Rrf $rrf) => $this->baris($rrf, $peta))
+            ->map(fn (Rrf $rrf) => $this->baris($rrf, $peta, $mesin))
             ->filter()
             ->values();
     }
 
-    private function baris(Rrf $rrf, array $peta): ?array
+    private function baris(Rrf $rrf, array $peta, array $mesin = []): ?array
     {
         $r   = $rrf->mtcRepair;
         $raw = $r?->getRawOriginal('req_start_at');
@@ -743,7 +745,7 @@ class LaporanMesinService
         }
 
         $mulai   = Carbon::parse($raw, 'UTC')->setTimezone(self::TZ);
-        $zona    = $this->zonaUntuk($r, $peta);
+        $zona    = $this->zonaUntuk($r, $peta, $mesin);
         $model   = $this->kodeModel($r->location);
         $problem = trim(preg_replace('/\s+/', ' ', (string) $r->problem)) ?: '(tanpa problem)';
         $parts   = $rrf->relationLoaded('parts') ? $rrf->parts : collect();
@@ -785,6 +787,16 @@ class LaporanMesinService
         ];
     }
 
+    /** no_kontrol (huruf besar, tanpa spasi) -> zona, dari kolom machines.zona */
+    private function petaMesin(): array
+    {
+        return Machine::whereNotNull('zona')->get(['no_kontrol', 'zona'])
+            ->mapWithKeys(fn ($m) => [
+                strtoupper(preg_replace('/\s+/', '', (string) $m->no_kontrol)) => (string) $m->zona,
+            ])
+            ->filter(fn ($z) => self::zonaValid($z) !== null)
+            ->all();
+    }
     /**
      * Peta nama line (menu Zona & Mesin) -> zona tunggal 1..5.
      * Baris yang zonanya bukan zona valid (mis. data lama "3&4") dilewati, bukan ditebak.
@@ -817,8 +829,16 @@ class LaporanMesinService
      * 2) cadangan: kata kunci divisi pelapor / teks (config mtc.divisi_kata), hanya kalau hasilnya zona valid
      * Selain itu null -> muncul di peringatan "belum terpetakan".
      */
-    private function zonaUntuk($repair, array $peta): ?string
+    private function zonaUntuk($repair, array $peta, array $mesin = []): ?string
     {
+        // 1) paling pasti: nomor mesin RRF = machines.no_kontrol
+        $no = strtoupper(preg_replace('/\s+/', '', (string) $repair->machine_no));
+
+        if ($no !== '' && isset($mesin[$no])) {
+            return $mesin[$no];
+        }
+
+        // 2) cadangan: nama line di menu Zona & Mesin
         $teks  = mb_strtolower(trim($repair->machine . ' ' . $repair->location));
         $rapat = preg_replace('/[\s\-_.]+/u', '', $teks);
 
@@ -834,6 +854,7 @@ class LaporanMesinService
             }
         }
 
+        // 3) cadangan: kata kunci divisi
         $divisi = mb_strtolower((string) $repair->division_pelapor);
 
         foreach (config('mtc.divisi_kata', []) as $kata => $zona) {

@@ -20,6 +20,7 @@ const ICONS = {
             'M14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z',
         ],
     },
+    layers: { paths: ['M12 3l9 5-9 5-9-5 9-5z', 'M3 13l9 5 9-5'] },
     alert: {
         paths: [
             'M12 9v4',
@@ -51,11 +52,19 @@ function Info({ label, value }) {
     );
 }
 
-export default function MachineUnitsModal({ typeId, onClose }) {
+const selectCls =
+    'h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10';
+
+export default function MachineUnitsModal({ typeId, onClose, zonaOptions = [], canEdit = false, onChanged }) {
     const [type, setType] = useState(null);
     const [machines, setMachines] = useState([]);
     const [selected, setSelected] = useState([]);
     const [q, setQ] = useState('');
+    const [filterZona, setFilterZona] = useState(''); // '' = semua, '-' = belum ada zona, '3' = zona 3, dst
+    const [zonaBaru, setZonaBaru] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [pesan, setPesan] = useState(null); // { tone: 'ok' | 'err', teks }
+    const [dirty, setDirty] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -80,17 +89,42 @@ export default function MachineUnitsModal({ typeId, onClose }) {
         };
     }, [typeId]);
 
+    const tutup = () => {
+        if (dirty) onChanged?.();
+        onClose();
+    };
+
     // tutup dengan tombol Esc
     useEffect(() => {
-        const onKey = (e) => e.key === 'Escape' && onClose();
+        const onKey = (e) => e.key === 'Escape' && tutup();
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [onClose]);
+    });
+
+    const labelZona = (kode) => zonaOptions.find((z) => z.kode === String(kode))?.label ?? `Zona ${kode}`;
 
     const tampil = useMemo(() => {
         const s = q.trim().toLowerCase();
-        return s ? machines.filter((m) => m.no_kontrol.toLowerCase().includes(s)) : machines;
-    }, [machines, q]);
+
+        return machines.filter((m) => {
+            if (s && !m.no_kontrol.toLowerCase().includes(s)) return false;
+            if (filterZona === '-' && m.zona) return false;
+            if (filterZona && filterZona !== '-' && String(m.zona ?? '') !== filterZona) return false;
+
+            return true;
+        });
+    }, [machines, q, filterZona]);
+
+    // ringkasan per zona untuk label filter
+    const hitung = useMemo(() => {
+        const h = { '-': 0 };
+        machines.forEach((m) => {
+            const k = m.zona ? String(m.zona) : '-';
+            h[k] = (h[k] ?? 0) + 1;
+        });
+
+        return h;
+    }, [machines]);
 
     const semuaTampilTerpilih = tampil.length > 0 && tampil.every((m) => selected.includes(m.id));
     const persen = machines.length ? Math.round((selected.length / machines.length) * 100) : 0;
@@ -103,6 +137,43 @@ export default function MachineUnitsModal({ typeId, onClose }) {
         setSelected((s) =>
             semuaTampilTerpilih ? s.filter((x) => !ids.includes(x)) : [...new Set([...s, ...ids])]
         );
+    };
+
+    // pilih hanya unit yang sedang tampil (berguna setelah filter)
+    const pilihHanyaTampil = () => setSelected(tampil.map((m) => m.id));
+
+    const terapkanZona = async () => {
+        if (!selected.length) return;
+
+        setSaving(true);
+        setPesan(null);
+
+        try {
+            await axios.post(
+                '/machines/zona',
+                { ids: selected, zona: zonaBaru },
+                { headers: { Accept: 'application/json' } }
+            );
+
+            setMachines((list) =>
+                list.map((m) => (selected.includes(m.id) ? { ...m, zona: zonaBaru || null } : m))
+            );
+            setDirty(true);
+            setPesan({
+                tone: 'ok',
+                teks: `${selected.length} unit diset ke ${zonaBaru ? labelZona(zonaBaru) : 'tanpa zona'}.`,
+            });
+        } catch (err) {
+            setPesan({
+                tone: 'err',
+                teks:
+                    err.response?.data?.errors?.zona?.[0] ||
+                    err.response?.data?.message ||
+                    'Gagal menyimpan zona.',
+            });
+        } finally {
+            setSaving(false);
+        }
     };
 
     // buka halaman cetak di tab baru supaya pop up tetap terbuka
@@ -121,7 +192,7 @@ export default function MachineUnitsModal({ typeId, onClose }) {
     return (
         <div
             className="idx-fade fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/50 px-4 py-6 backdrop-blur-sm"
-            onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+            onMouseDown={(e) => e.target === e.currentTarget && tutup()}
         >
             <style>{`
                 @keyframes idxFade { from { opacity: 0; } to { opacity: 1; } }
@@ -147,14 +218,14 @@ export default function MachineUnitsModal({ typeId, onClose }) {
                         </div>
                         <div className="min-w-0">
                             <h2 className="truncate text-base font-bold text-slate-900">
-                                {type ? `${type.nama_alat}${type.merk ? ` — ${type.merk}` : ''}` : 'Memuat…'}
+                                {type ? type.nama_alat : 'Memuat…'}
                             </h2>
-                            <p className="mt-0.5 text-xs text-slate-500">Daftar unit dan cetak QR</p>
+                            <p className="mt-0.5 text-xs text-slate-500">Daftar unit, zona, dan cetak QR</p>
                         </div>
                     </div>
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={tutup}
                         aria-label="Tutup"
                         className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
                     >
@@ -194,18 +265,54 @@ export default function MachineUnitsModal({ typeId, onClose }) {
                             {/* INFO */}
                             <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-100 bg-slate-100/60 p-3 md:grid-cols-4">
                                 <Info label="Nama Alat" value={type.nama_alat} />
-                                <Info label="Merk" value={type.merk} />
-                                <Info label="Model" value={type.model_type} />
-                                <Info label="No. Kontrol" value={type.no_kontrol_raw} />
-                                <Info label="Negara" value={type.negara_pembuat} />
-                                <Info label="Electric" value={type.electric_consumption} />
-                                <Info label="Tahun" value={type.tahun_pembuatan} />
-                                <Info label="Start Ops" value={type.start_operasional} />
-                                <Info label="Supplier" value={type.supplier_name} />
-                                <Info label="Kontak" value={type.kontak_person} />
-                                <Info label="Panel KWH" value={type.panel_monitor_kwh} />
-                                <Info label="Keterangan" value={type.keterangan} />
+                                <Info label="Divisi" value={type.divisi} />
+                                <Info label="Kategori" value={type.kategori} />
+                                <Info label="No. Asset" value={type.no_asset} />
+                                <Info label="Plant" value={type.plant} />
+                                <Info label="Jumlah Unit" value={machines.length} />
+                                <Info label="No. Mesin" value={type.no_kontrol_raw} />
                             </div>
+
+                            {/* SET ZONA (admin) */}
+                            {canEdit && (
+                                <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-4">
+                                    <div className="flex items-center gap-2">
+                                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-100 text-violet-600">
+                                            <Icon type="layers" className="h-4 w-4" />
+                                        </span>
+                                        <div>
+                                            <h3 className="text-sm font-bold text-slate-800">Set zona unit terpilih</h3>
+                                            <p className="text-[11px] text-slate-500">
+                                                Centang unit di bawah, pilih zona, lalu klik Terapkan.
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                                        <select value={zonaBaru} onChange={(e) => setZonaBaru(e.target.value)} className={`${selectCls} min-w-[200px]`}>
+                                            <option value="">Kosongkan zona</option>
+                                            {zonaOptions.map((z) => (
+                                                <option key={z.kode} value={z.kode}>{z.label}</option>
+                                            ))}
+                                        </select>
+
+                                        <button
+                                            type="button"
+                                            onClick={terapkanZona}
+                                            disabled={saving || selected.length === 0}
+                                            className="h-9 cursor-pointer rounded-lg bg-violet-600 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            {saving ? 'Menyimpan…' : `Terapkan ke ${selected.length} unit`}
+                                        </button>
+
+                                        {pesan && (
+                                            <span className={`text-xs font-semibold ${pesan.tone === 'ok' ? 'text-emerald-600' : 'text-red-600'}`}>
+                                                {pesan.teks}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
 
                             {/* TOOLBAR UNIT */}
                             <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
@@ -219,6 +326,11 @@ export default function MachineUnitsModal({ typeId, onClose }) {
                                             <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-600">
                                                 {selected.length} dipilih
                                             </span>
+                                            {hitung['-'] > 0 && (
+                                                <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-600">
+                                                    {hitung['-']} belum ada zona
+                                                </span>
+                                            )}
                                         </div>
                                         <div className="mt-2 h-1.5 w-44 overflow-hidden rounded-full bg-slate-100">
                                             <div
@@ -229,6 +341,14 @@ export default function MachineUnitsModal({ typeId, onClose }) {
                                     </div>
 
                                     <div className="flex flex-wrap items-center gap-2">
+                                        <select value={filterZona} onChange={(e) => setFilterZona(e.target.value)} className={selectCls} aria-label="Filter zona">
+                                            <option value="">Semua zona</option>
+                                            <option value="-">Belum ada zona ({hitung['-'] ?? 0})</option>
+                                            {zonaOptions.map((z) => (
+                                                <option key={z.kode} value={z.kode}>{z.label} ({hitung[z.kode] ?? 0})</option>
+                                            ))}
+                                        </select>
+
                                         {machines.length > 12 && (
                                             <div className="relative">
                                                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
@@ -239,10 +359,21 @@ export default function MachineUnitsModal({ typeId, onClose }) {
                                                     value={q}
                                                     onChange={(e) => setQ(e.target.value)}
                                                     placeholder="Cari no. unit…"
-                                                    className="h-9 w-44 rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                                                    className="h-9 w-40 rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                                                 />
                                             </div>
                                         )}
+
+                                        {(filterZona || q) && (
+                                            <button
+                                                type="button"
+                                                onClick={pilihHanyaTampil}
+                                                className="h-9 cursor-pointer rounded-lg border border-violet-200 bg-violet-50 px-3 text-xs font-semibold text-violet-700 transition hover:bg-violet-100"
+                                            >
+                                                Pilih hanya yang tampil ({tampil.length})
+                                            </button>
+                                        )}
+
                                         <button
                                             type="button"
                                             onClick={toggleTampil}
@@ -277,7 +408,14 @@ export default function MachineUnitsModal({ typeId, onClose }) {
                                                 >
                                                     {on && <Icon type="check" className="idx-check h-3.5 w-3.5" />}
                                                 </span>
-                                                <span className="truncate" title={m.no_kontrol}>{m.no_kontrol}</span>
+                                                <span className="min-w-0 flex-1 truncate" title={m.no_kontrol}>{m.no_kontrol}</span>
+                                                <span
+                                                    className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                                        m.zona ? 'bg-violet-100 text-violet-700' : 'bg-amber-50 text-amber-600'
+                                                    }`}
+                                                >
+                                                    {m.zona ? `Z${m.zona}` : '-'}
+                                                </span>
                                             </label>
                                         );
                                     })}
@@ -289,7 +427,7 @@ export default function MachineUnitsModal({ typeId, onClose }) {
                                             </div>
                                             <p className="text-sm font-semibold text-slate-700">Tidak ada unit</p>
                                             <p className="mt-0.5 text-xs text-slate-400">
-                                                {q ? 'Tidak ada yang cocok dengan pencarian.' : 'Jenis mesin ini belum punya unit.'}
+                                                {q || filterZona ? 'Tidak ada yang cocok dengan filter.' : 'Jenis mesin ini belum punya unit.'}
                                             </p>
                                         </div>
                                     )}
@@ -303,7 +441,7 @@ export default function MachineUnitsModal({ typeId, onClose }) {
                 <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-white px-6 py-4">
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={tutup}
                         className="cursor-pointer rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
                     >
                         Tutup

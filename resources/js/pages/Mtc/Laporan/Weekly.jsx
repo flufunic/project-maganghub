@@ -3,7 +3,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { AlertTriangle, ArrowLeft, ClipboardList, Plus, Printer, Save, Settings, Trash2, X } from 'lucide-react';
 
 import ProduksiLayout from '../../../Components/ProduksiLayout';
-import { Grafik, angka, desimal } from '../../../Components/GrafikMtc';
+import { angka, desimal } from '../../../Components/GrafikMtc';
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
@@ -71,30 +71,16 @@ function TabelResume({ kolom, grup }) {
     );
 }
 
+/* Grafik per lantai dihapus: grafik L1 & L2 sekaligus ada di tab Weekly pada halaman Laporan Problem Mesin. */
 function Resume({ laporan, kategori }) {
     const { minggu, bulan, setting } = laporan;
 
     if (!minggu.length) return <p className="px-4 py-12 text-center text-sm text-slate-400">Belum ada data.</p>;
 
     const kolom = [...minggu.map((w) => ({ label: `W${w.minggu}`, d: w })), { label: 'Bulan', d: bulan }];
-    const labels = minggu.map((w) => `W${w.minggu}`);
-    const tetap = (v) => minggu.map(() => v);
 
     return (
         <div className="space-y-5 p-4 sm:p-5">
-            <div className="grid gap-4 lg:grid-cols-3">
-                {[
-                    ['Efektifitas mesin (%)', minggu.map((w) => w.eff_mesin), setting.target_eff_mesin, '#2563eb'],
-                    ['Efektifitas waktu (%)', minggu.map((w) => w.eff_waktu), setting.target_eff_waktu, '#10b981'],
-                    ['MTTR (menit)', minggu.map((w) => w.mttr), setting.target_mttr, '#8b5cf6'],
-                ].map(([judul, nilai, target, warna]) => (
-                    <div key={judul} className="rounded-2xl border border-slate-100 p-3">
-                        <h3 className="text-sm font-bold text-slate-900">{judul}</h3>
-                        <Grafik labels={labels} seri={[{ nama: 'Aktual', warna, nilai: nilai.map((v) => v ?? 0) }]} garis={[{ nama: `Target ${desimal(target)}`, warna: '#f59e0b', nilai: tetap(Number(target)) }]} fmt={desimal} />
-                    </div>
-                ))}
-            </div>
-
             <TabelResume
                 kolom={kolom}
                 grup={[
