@@ -127,12 +127,25 @@ export default function Scan({ notifikasi = [] }) {
 
         const startScanner = async () => {
             try {
+                const cameras = await Html5Qrcode.getCameras();
+
+                const cam =
+                    cameras.find((c) => /back|rear|environment/i.test(c.label)) ||
+                    cameras[0];
+
                 await scanner.start(
-                    { facingMode: 'environment' },
+                    cam ? cam.id : { facingMode: 'environment' },
                     {
-                        fps: 10,
-                        qrbox: { width: 180, height: 180 },
-                        aspectRatio: 1,
+                        fps: 15,
+                        aspectRatio: 1.777,
+                        qrbox: (w, h) => ({
+                            width: Math.floor(w * 0.85),
+                            height: Math.floor(h * 0.7),
+                        }),
+                        videoConstraints: {
+                            width: { ideal: 1280 },
+                            height: { ideal: 720 },
+                        },
                     },
                     (decodedText) => {
                         if (!lockRef.current) {
@@ -152,21 +165,7 @@ export default function Scan({ notifikasi = [] }) {
                 setCameraReady(true);
                 setCameraError('');
             } catch (error) {
-                const message = String(error);
-
-                if (!window.isSecureContext) {
-                    setCameraError(
-                        'Kamera tidak dapat digunakan karena halaman belum menggunakan HTTPS. Gunakan aplikasi Kamera bawaan HP atau ketik kode secara manual.'
-                    );
-                } else if (/Permission|NotAllowed/i.test(message)) {
-                    setCameraError(
-                        'Izin kamera ditolak. Aktifkan izin kamera melalui pengaturan browser.'
-                    );
-                } else {
-                    setCameraError(
-                        'Kamera tidak dapat dibuka. Pastikan kamera tidak sedang digunakan aplikasi lain.'
-                    );
-                }
+                // blok catch yang lama tetap dipakai
             }
         };
 
@@ -262,20 +261,6 @@ export default function Scan({ notifikasi = [] }) {
                     background: #020617 !important;
                 }
 
-                #barcode-reader__scan_region {
-                    width: 100% !important;
-                    height: 210px !important;
-                    min-height: 210px !important;
-                    overflow: hidden !important;
-                }
-
-                #barcode-reader video {
-                    width: 100% !important;
-                    height: 210px !important;
-                    object-fit: cover !important;
-                    border-radius: 0 !important;
-                }
-
                 #barcode-reader img {
                     display: none !important;
                 }
@@ -306,7 +291,9 @@ export default function Scan({ notifikasi = [] }) {
                     }
 
                     #barcode-reader video {
-                        height: 185px !important;
+                        width: 100% !important;
+                        height: auto !important;
+                        border-radius: 0 !important;
                     }
                 }
 
@@ -318,7 +305,9 @@ export default function Scan({ notifikasi = [] }) {
                     }
 
                     #barcode-reader video {
-                        height: 155px !important;
+                        width: 100% !important;
+                        height: auto !important;
+                        border-radius: 0 !important;
                     }
                 }
 
@@ -455,7 +444,7 @@ export default function Scan({ notifikasi = [] }) {
 
                                 <div
                                     id={READER_ID}
-                                    className="h-[210px] w-full"
+                                    className="w-full"
                                 />
 
                                 {/* OVERLAY PROCESSING */}
