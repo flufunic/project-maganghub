@@ -10,24 +10,18 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * Sinkronisasi data mesin dari QMOS.
+ * Sinkronisasi data mesin dari QMOS (API JSON maupun CSV).
  *
- * Kolom QMOS: No. | Plant | Divisi | Kategori | No. Asset | Urutan asset | No Mesin | Nama Mesin
- *
- *  - Kategori                -> tabel machine_categories
+ *  - Kategori                -> machine_categories
  *  - 1 No. Asset (per plant) -> 1 jenis (machine_types)
  *  - 1 baris QMOS            -> 1 unit  (machines)
- *  - Identitas unit          -> No Mesin; kalau No Mesin berubah di QMOS, dicocokkan lewat (asset + Urutan asset)
- *  - Baris tanpa No Mesin    -> dilewati (otomatis masuk begitu QMOS mengisinya)
- *  - Nama Mesin kosong       -> tetap masuk, pakai penanda sementara
- *  - Upsert                  -> aman dijalankan berulang, tidak membuat duplikat
- *  - Kolom milik user (hanya zona) TIDAK ditimpa
+ *  - Identitas unit          -> qmos_machine_id (API) -> No Mesin -> (asset + urutan)
+ *  - QR/barcode              -> qr_content dari QMOS (fallback: No Mesin)
+ *  - Unit yang hilang di QMOS -> soft delete (kalau $prune aktif, dengan batas aman)
+ *  - Kolom milik user (zona) TIDAK ditimpa
  */
 class QmosSync
 {
-    /* ---------------------------------------------------------------
-     | NORMALISASI BARIS
-     --------------------------------------------------------------- */
     public static function key($k): string
     {
         return preg_replace('/[^a-z0-9]/', '', strtolower((string) $k));
@@ -47,7 +41,6 @@ class QmosSync
 
         $s = trim(preg_replace('/\s+/u', ' ', (string) $v));
 
-        // "1.0" dari hasil export spreadsheet -> "1"
         if (preg_match('/^\d+\.0+$/', $s)) {
             $s = (string) (int) $s;
         }
@@ -55,7 +48,24 @@ class QmosSync
         return $s;
     }
 
-    /** Field internal apa saja yang ditemukan di satu baris mentah */
+    /** Objek bersarang dari API (division, line) -> nilai datar */
+    private static function flatten(array $raw): array
+    {
+        foreach (['division', 'line'] as $k) {
+            if (isset($raw[$k]) && is_array($raw[$k])) {
+                $raw["{$k}_code"] = $raw[$k]['code'] ?? null;
+                $raw[$k]          = $raw[$k]['name'] ?? ($raw[$k]['code'] ?? null);
+            }
+        }
+
+        // QMOS: "id" = id unit di QMOS (dipakai kalau qmos_machine_id tidak dikirim)
+        if (!array_key_exists('qmos_machine_id', $raw) && isset($raw['id']) && array_key_exists('machine_no', $raw)) {
+            $raw['qmos_machine_id'] = $raw['id'];
+        }
+
+        return $raw;
+    }
+
     public static function columnsOf(array $raw): array
     {
         $have = [];
@@ -76,9 +86,10 @@ class QmosSync
         return $found;
     }
 
-    /** Ubah satu baris mentah QMOS jadi field internal */
     public static function normalize(array $raw): array
     {
+        $raw = self::flatten($raw);
+
         $norm = [];
         foreach ($raw as $k => $v) {
             $nk = self::key($k);
@@ -102,7 +113,6 @@ class QmosSync
 
         $out['plant'] = $out['plant'] ?? (config('qmos.plant') ?: '');
 
-        // cadangan: ambil dari pola No Mesin, mis. SC2/SW/MCN/2017/1-5 -> asset 1, urutan 5, tahun 2017
         if ($out['no_asset'] === null && $no !== null && preg_match('#/(\d+)-\d+$#', $no, $m)) {
             $out['no_asset'] = $m[1];
         }
@@ -111,21 +121,27 @@ class QmosSync
             ? (int) $out['qmos_no']
             : null;
 
+        $out['qmos_id'] = $out['qmos_id'] !== null && ctype_digit($out['qmos_id'])
+            ? (int) $out['qmos_id']
+            : null;
+
         $out['urutan'] = $out['urutan'] !== null && ctype_digit($out['urutan'])
             ? (int) $out['urutan']
             : ($no !== null && preg_match('#-(\d+)$#', $no, $m) ? (int) $m[1] : null);
 
         $out['tahun'] = $no !== null && preg_match('#/(\d{4})/#', $no, $m) ? (int) $m[1] : null;
 
-        // barcode dari QMOS; kalau QMOS tidak mengirim kolom barcode, pakai No Mesin
+        // QR = qr_content dari QMOS; kalau tidak ada, pakai No Mesin
         $out['barcode'] = $out['barcode'] ?? $no;
+
+        // is_active: boolean asli dari API; kalau tidak ada kolomnya -> aktif
+        $out['is_active'] = array_key_exists('isactive', $norm)
+            ? filter_var($norm['isactive'], FILTER_VALIDATE_BOOLEAN)
+            : true;
 
         return $out;
     }
 
-    /* ---------------------------------------------------------------
-     | BACA CSV
-     --------------------------------------------------------------- */
     public static function readCsv(string $path): array
     {
         $h = @fopen($path, 'r');
@@ -160,18 +176,19 @@ class QmosSync
         return $rows;
     }
 
-    /* ---------------------------------------------------------------
-     | JALANKAN SINKRONISASI
-     --------------------------------------------------------------- */
-    public static function run(array $rows, bool $prune = false): array
+    /**
+     * @param bool $prune soft delete unit yang sudah tidak ada di QMOS
+     * @param bool $force lewati batas aman penghapusan (25% dari total unit, minimal 20)
+     */
+    public static function run(array $rows, bool $prune = false, bool $force = false): array
     {
         $firstRow = $rows ? reset($rows) : null;
 
         if (is_array($firstRow) && !in_array('no_mesin', self::columnsOf($firstRow), true)) {
-            throw new InvalidArgumentException('Kolom "No Mesin" tidak ditemukan di data QMOS.');
+            throw new InvalidArgumentException('Kolom "No Mesin" (machine_no) tidak ditemukan di data QMOS.');
         }
 
-        return DB::transaction(function () use ($rows, $prune) {
+        return DB::transaction(function () use ($rows, $prune, $force) {
             $started = now()->startOfSecond();
 
             $stats = [
@@ -182,14 +199,16 @@ class QmosSync
                 'units_restored' => 0,
                 'skipped'        => 0,
                 'pruned'         => 0,
+                'skipped_rows'   => [],
+                'pruned_rows'    => [],
                 'warnings'       => [],
             ];
 
-            $types      = []; // "plant|asset" => MachineType
-            $cats       = []; // nama kategori (huruf kecil) => MachineCategory
-            $touched    = []; // id jenis mesin yang perlu dihitung ulang
-            $seen       = []; // id unit yang sudah diproses di sinkron ini
-            $unnumbered = []; // "plant|asset" => ['nama' => ..., 'n' => jumlah baris tanpa No Mesin]
+            $types      = [];
+            $cats       = [];
+            $touched    = [];
+            $seen       = [];
+            $unnumbered = [];
 
             foreach ($rows as $raw) {
                 if (!is_array($raw)) {
@@ -199,7 +218,6 @@ class QmosSync
                 $stats['rows']++;
                 $r = self::normalize($raw);
 
-                // belum ada No Mesin di QMOS -> jangan disimpan dulu, tapi dicatat untuk laporan
                 if ($r['no_mesin'] === null) {
                     $stats['skipped']++;
 
@@ -213,7 +231,30 @@ class QmosSync
 
                 if ($r['no_asset'] === null) {
                     $stats['skipped']++;
-                    $stats['warnings'][] = "{$r['no_mesin']}: No. Asset tidak ada, dilewati.";
+
+                    // apa saja yang kosong di QMOS untuk baris ini
+                    $kosong = ['No. Aset'];
+                    if ($r['urutan'] === null) {
+                        $kosong[] = 'Urutan Aset';
+                    }
+                    if ($r['divisi'] === null) {
+                        $kosong[] = 'Divisi';
+                    }
+
+                    $stats['skipped_rows'][] = [
+                        'id'         => $r['qmos_id'],
+                        'no_mesin'   => $r['no_mesin'],
+                        'nama'       => $r['nama_mesin'],
+                        'tipe'       => $r['tipe_mesin'],
+                        'brand'      => $r['brand'],
+                        'post_no'    => $r['post_no'],
+                        'penempatan' => $r['placement'],
+                        'kosong'     => $kosong,
+                        'catatan'    => str_contains($r['no_mesin'], '/')
+                            ? null
+                            : 'Format Nomor Mesin tidak standar (hanya nomor urut, bukan seperti SC2/SW/MCN/2017/1-2).',
+                    ];
+
                     continue;
                 }
 
@@ -228,19 +269,39 @@ class QmosSync
                 $stats['warnings'][] = "Asset {$u['asset']} {$nama}: {$u['n']} baris belum punya No Mesin di QMOS, belum dimasukkan.";
             }
 
+            /* ---------- HAPUS UNIT YANG SUDAH TIDAK ADA DI QMOS ---------- */
             if ($prune) {
-                $gone = Machine::query()->where(function ($q) use ($started) {
-                    $q->whereNull('qmos_synced_at')->orWhere('qmos_synced_at', '<', $started);
-                });
+                $gone = Machine::query()
+                    ->with('type:id,no_asset')
+                    ->where(function ($q) use ($started) {
+                        $q->whereNull('qmos_synced_at')->orWhere('qmos_synced_at', '<', $started);
+                    })
+                    ->get();
 
-                foreach ($gone->pluck('machine_type_id') as $id) {
-                    if ($id) {
-                        $touched[$id] = true;
+                $batas = max(20, (int) ceil(Machine::count() * 0.25));
+
+                if (!$force && $gone->count() > $batas) {
+                    $stats['warnings'][] = "Penghapusan dibatalkan: {$gone->count()} unit akan terhapus (batas aman {$batas}). "
+                        . 'Cek dulu data QMOS, atau jalankan: php artisan qmos:sync --prune --force';
+                } else {
+                    foreach ($gone as $g) {
+                        if ($g->machine_type_id) {
+                            $touched[$g->machine_type_id] = true;
+                        }
+
+                        $stats['pruned_rows'][] = [
+                            'no_mesin' => $g->no_kontrol,
+                            'nama'     => $g->nama_mesin,
+                            'no_asset' => $g->type?->no_asset,
+                        ];
+                    }
+
+                    $stats['pruned'] = $gone->count();
+
+                    if ($gone->isNotEmpty()) {
+                        Machine::whereIn('id', $gone->pluck('id'))->delete(); // soft delete
                     }
                 }
-
-                $stats['pruned'] = (clone $gone)->count();
-                $gone->delete(); // soft delete
             }
 
             self::refreshTypes(array_keys($touched));
@@ -249,7 +310,6 @@ class QmosSync
         });
     }
 
-    /** Kategori QMOS -> tabel machine_categories */
     private static function syncCategory(?string $nama, array &$cache): ?MachineCategory
     {
         if ($nama === null) {
@@ -261,7 +321,6 @@ class QmosSync
         return $cache[$k] ??= MachineCategory::firstOrCreate(['nama' => $nama]);
     }
 
-    /** Jenis mesin = satu No. Asset */
     private static function syncType(array $r, array &$cache, array &$cats, array &$stats): MachineType
     {
         $key   = $r['plant'] . '|' . $r['no_asset'];
@@ -289,18 +348,24 @@ class QmosSync
             $type->divisi = $r['divisi'];
         }
 
+        if ($r['divisi_kode'] !== null) {
+            $type->divisi_kode = $r['divisi_kode'];
+        }
+
+        if ($r['tipe_mesin'] !== null) {
+            $type->tipe_mesin = $r['tipe_mesin'];
+        }
+
         if ($cat = self::syncCategory($r['kategori'], $cats)) {
             $type->machine_category_id = $cat->id;
         }
 
-        // nama dari QMOS selalu menang; kalau QMOS belum mengisi, pakai penanda sementara
         if ($r['nama_mesin'] !== null) {
             $type->nama_alat = $r['nama_mesin'];
         } elseif (blank($type->nama_alat)) {
             $type->nama_alat = "Asset {$r['no_asset']} (nama belum ada di QMOS)";
         }
 
-        // sementara, nilai akhirnya dihitung di refreshTypes()
         if (blank($type->no_kontrol_raw)) {
             $type->no_kontrol_raw = $r['no_mesin'];
         }
@@ -314,13 +379,19 @@ class QmosSync
         return $type;
     }
 
-    /** Unit = satu baris QMOS. Zona tidak disentuh. */
     private static function syncUnit(array $r, MachineType $type, array &$touched, array &$seen, array &$stats): void
     {
-        // 1) cocokkan lewat No Mesin
-        $m = Machine::withTrashed()->where('no_kontrol', $r['no_mesin'])->first();
+        $m = null;
 
-        // 2) No Mesin tidak ketemu -> mungkin No Mesin-nya diganti di QMOS; cocokkan lewat asset + Urutan asset
+        // 1) id unit di QMOS (paling stabil, tahan kalau No Mesin diganti)
+        if ($r['qmos_id'] !== null) {
+            $m = Machine::withTrashed()->where('qmos_machine_id', $r['qmos_id'])->first();
+        }
+
+        // 2) No Mesin
+        $m ??= Machine::withTrashed()->where('no_kontrol', $r['no_mesin'])->first();
+
+        // 3) asset + urutan
         if (!$m && $r['urutan'] !== null) {
             $m = Machine::withTrashed()
                 ->where('machine_type_id', $type->id)
@@ -330,13 +401,20 @@ class QmosSync
         }
 
         $data = [
-            'machine_type_id' => $type->id,
-            'no_kontrol'      => $r['no_mesin'],
-            'qmos_no'         => $r['qmos_no'],
-            'barcode'         => $r['barcode'],
-            'urutan'          => $r['urutan'],
-            'tahun'           => $r['tahun'],
-            'nama_mesin'      => $r['nama_mesin'] ?? $m?->nama_mesin,
+            'machine_type_id'  => $type->id,
+            'no_kontrol'       => $r['no_mesin'],
+            'qmos_no'          => $r['qmos_no'] ?? $m?->qmos_no,
+            'qmos_machine_id'  => $r['qmos_id'] ?? $m?->qmos_machine_id,
+            'barcode'          => $r['barcode'],
+            'urutan'           => $r['urutan'],
+            'tahun'            => $r['tahun'],
+            'nama_mesin'       => $r['nama_mesin'] ?? $m?->nama_mesin,
+            'tipe_mesin'       => $r['tipe_mesin'] ?? $m?->tipe_mesin,
+            'brand'            => $r['brand'] ?? $m?->brand,
+            'post_no'          => $r['post_no'] ?? $m?->post_no,
+            'line'             => $r['line'] ?? $m?->line,
+            'placement_status' => $r['placement'] ?? $m?->placement_status,
+            'is_active'        => $r['is_active'],
         ];
 
         if (!$m) {
@@ -348,7 +426,7 @@ class QmosSync
         }
 
         if ($m->machine_type_id && (int) $m->machine_type_id !== (int) $type->id) {
-            $touched[$m->machine_type_id] = true; // unit pindah asset
+            $touched[$m->machine_type_id] = true;
         }
 
         $wasTrashed = $m->trashed();
@@ -369,7 +447,6 @@ class QmosSync
         $seen[$m->id] = true;
     }
 
-    /** Hitung ulang qty & rentang No Mesin tiap jenis */
     private static function refreshTypes(array $ids): void
     {
         foreach ($ids as $id) {

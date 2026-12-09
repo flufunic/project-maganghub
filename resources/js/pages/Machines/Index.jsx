@@ -1,5 +1,5 @@
 import Sidebar from '@/Components/Sidebar';
-import MachineUnitsModal from '@/Components/MachineUnitsModal';
+import MachineDetailModal from '@/Components/MachineDetailModal';
 import React, { useEffect, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 
@@ -37,13 +37,7 @@ const ICONS = {
         paths: ['M21 7.5l-9-4.5-9 4.5m18 0l-9 4.5m9-4.5v9l-9 4.5m0-9L3 7.5m9 4.5v9M3 7.5v9l9 4.5'],
     },
     layers: { paths: ['M12 3l9 5-9 5-9-5 9-5z', 'M3 13l9 5 9-5'] },
-    filter: { paths: ['M3 5h18l-7 8v6l-4 2v-8L3 5z'] },
-    page: {
-        paths: [
-            'M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z',
-            'M14 3v5h5',
-        ],
-    },
+    power: { sw: 2, paths: ['M12 3v9', 'M6.3 7.3a8 8 0 1011.4 0'] },
 };
 
 function Icon({ type, className = 'h-4 w-4' }) {
@@ -95,17 +89,15 @@ function Field({ label, children }) {
 function Filter({ label, value, options = [], onChange }) {
     return (
         <Field label={label}>
-            <select
-                value={value || ''}
-                onChange={(e) => onChange(e.target.value)}
-                className={selectClass}
-            >
+            <select value={value || ''} onChange={(e) => onChange(e.target.value)} className={selectClass}>
                 <option value="">Semua</option>
-                {options.map((o) => (
-                    <option key={o} value={o}>
-                        {o}
-                    </option>
-                ))}
+                {options.map((o) =>
+                    typeof o === 'string' ? (
+                        <option key={o} value={o}>{o}</option>
+                    ) : (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                    )
+                )}
             </select>
         </Field>
     );
@@ -121,7 +113,7 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
     const t = tones[tone];
 
     return (
-        <div className="idx-slide fixed right-5 top-5 z-[120] flex w-[360px] max-w-[calc(100vw-2.5rem)] items-start gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl shadow-slate-950/25">
+        <div className="idx-slide fixed right-5 top-5 z-[140] flex w-[360px] max-w-[calc(100vw-2.5rem)] items-start gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl shadow-slate-950/25">
             <div className={`absolute left-0 top-0 h-full w-1 bg-gradient-to-b ${t.bar}`} />
 
             <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${t.ico}`}>
@@ -147,9 +139,10 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
     );
 }
 
-/* Modal: set zona seluruh unit satu jenis mesin */
-function ZonaTypeModal({ type, zonaOptions, onClose }) {
+/* Modal: set zona unit terpilih / semua hasil filter */
+function ZonaModal({ selectedIds, totalFiltered, filters, zonaOptions, onClose, onDone }) {
     const [zona, setZona] = useState('');
+    const [scope, setScope] = useState(selectedIds.length > 0 ? 'terpilih' : 'filter');
     const [busy, setBusy] = useState(false);
 
     useEffect(() => {
@@ -158,40 +151,71 @@ function ZonaTypeModal({ type, zonaOptions, onClose }) {
         return () => window.removeEventListener('keydown', onKey);
     }, [busy, onClose]);
 
+    const jumlah = scope === 'terpilih' ? selectedIds.length : totalFiltered;
+
     const simpan = () => {
         setBusy(true);
-        router.post(
-            '/machines/zona',
-            { type_id: type.id, zona },
-            {
-                preserveScroll: true,
-                onSuccess: onClose,
-                onFinish: () => setBusy(false),
-            }
-        );
+
+        const payload =
+            scope === 'terpilih'
+                ? { ids: selectedIds, zona }
+                : { semua_hasil: true, filter: filters, zona };
+
+        router.post('/machines/zona', payload, {
+            preserveScroll: true,
+            onSuccess: () => {
+                onDone();
+                onClose();
+            },
+            onFinish: () => setBusy(false),
+        });
     };
+
+    const opsi = [
+        { key: 'terpilih', label: `Unit yang dicentang (${selectedIds.length})`, off: selectedIds.length === 0 },
+        { key: 'filter', label: `Semua unit hasil filter (${totalFiltered})`, off: totalFiltered === 0 },
+    ];
 
     return (
         <div
             onClick={() => !busy && onClose()}
             className="idx-fade fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/50 px-4 backdrop-blur-sm"
         >
-            <div
-                onClick={(e) => e.stopPropagation()}
-                className="idx-pop w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
-            >
-                <h3 className="text-base font-bold text-slate-900">Set zona seluruh unit</h3>
+            <div onClick={(e) => e.stopPropagation()} className="idx-pop w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
+                <h3 className="text-base font-bold text-slate-900">Set zona unit</h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                    {type.nama_alat} (Asset {type.no_asset}) · {type.machines_count} unit akan diset ke zona
-                    yang dipilih. Untuk membagi ke dua zona, gunakan ikon mata (lihat unit).
+                    Pilih unit mana yang diubah, lalu pilih zonanya.
                 </p>
+
+                <div className="mt-4 space-y-2">
+                    {opsi.map((o) => (
+                        <label
+                            key={o.key}
+                            className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+                                o.off
+                                    ? 'cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300'
+                                    : scope === o.key
+                                    ? 'cursor-pointer border-blue-300 bg-blue-50 text-blue-700'
+                                    : 'cursor-pointer border-slate-200 text-slate-600 hover:border-slate-300'
+                            }`}
+                        >
+                            <input
+                                type="radio"
+                                name="scope"
+                                disabled={o.off}
+                                checked={scope === o.key}
+                                onChange={() => setScope(o.key)}
+                                className="h-4 w-4 text-blue-600"
+                            />
+                            {o.label}
+                        </label>
+                    ))}
+                </div>
 
                 <select value={zona} onChange={(e) => setZona(e.target.value)} className={`${selectClass} mt-4`}>
                     <option value="">Kosongkan zona</option>
                     {zonaOptions.map((z) => (
-                        <option key={z.kode} value={z.kode}>
-                            {z.label}
-                        </option>
+                        <option key={z.kode} value={z.kode}>{z.label}</option>
                     ))}
                 </select>
 
@@ -207,10 +231,10 @@ function ZonaTypeModal({ type, zonaOptions, onClose }) {
                     <button
                         type="button"
                         onClick={simpan}
-                        disabled={busy}
-                        className="flex-1 cursor-pointer rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                        disabled={busy || jumlah === 0}
+                        className="flex-1 cursor-pointer rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                        {busy ? 'Menyimpan...' : 'Simpan'}
+                        {busy ? 'Menyimpan...' : `Simpan (${jumlah})`}
                     </button>
                 </div>
             </div>
@@ -218,30 +242,38 @@ function ZonaTypeModal({ type, zonaOptions, onClose }) {
     );
 }
 
-// Kolom = data QMOS (+ Zona yang diatur di aplikasi)
-const HEADERS = ['No', 'Divisi', 'Kategori', 'Nama Alat', 'No. Asset', 'Qty', 'No. Mesin', 'Zona', 'Aksi'];
+const HEADERS = [
+    'No', 'Nomor Mesin', 'Nama Mesin', 'Tipe', 'No. Aset', 'Urutan Aset',
+    'Plant', 'Divisi', 'Kategori', 'Zona', 'Status', 'Aksi',
+];
+
+const STATUS_OPTIONS = [
+    { value: 'aktif', label: 'Aktif' },
+    { value: 'nonaktif', label: 'Nonaktif' },
+];
 
 const firstError = (errs) => Object.values(errs || {})[0] || 'Terjadi kesalahan.';
 
-export default function Index({ types, filters = {}, options, zonaOptions = [] }) {
+export default function Index({ units, filters = {}, stats = {}, options, zonaOptions = [] }) {
     const { flash, auth } = usePage().props;
     const isAdmin = auth?.user?.role === 'admin';
 
     const [showSidebar, setShowSidebar] = useState(false);
     const [f, setF] = useState(filters);
     const [search, setSearch] = useState(filters.search || '');
-    const [hasil, setHasil] = useState(true); // tutup kotak hasil sinkron
+    const [hasil, setHasil] = useState(true);
 
     // sinkron QMOS
     const [syncing, setSyncing] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [errorMessage, setErrorMessage] = useState('');
 
-    // pop up unit & QR
-    const [unitTypeId, setUnitTypeId] = useState(null);
+    // pilihan baris (tetap ada walau pindah halaman)
+    const [selected, setSelected] = useState(() => new Set());
 
-    // set zona satu jenis mesin
-    const [zonaType, setZonaType] = useState(null);
+    // modal
+    const [detail, setDetail] = useState(null);
+    const [zonaOpen, setZonaOpen] = useState(false);
 
     // toast
     const [showSuccess, setShowSuccess] = useState(false);
@@ -323,49 +355,73 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
         );
     };
 
+    /* ---------------- PILIH BARIS ---------------- */
+    const pageIds = units.data.map((u) => u.id);
+    const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+
+    const toggleOne = (id) =>
+        setSelected((s) => {
+            const n = new Set(s);
+            n.has(id) ? n.delete(id) : n.add(id);
+            return n;
+        });
+
+    const togglePage = () =>
+        setSelected((s) => {
+            const n = new Set(s);
+            pageIds.forEach((id) => (allPageSelected ? n.delete(id) : n.add(id)));
+            return n;
+        });
+
+    const cetakQr = (ids) => {
+        const p = new URLSearchParams();
+        ids.forEach((id) => p.append('ids[]', id));
+        window.open(`/machines/print-barcodes?${p.toString()}`, '_blank');
+    };
+
+    const refresh = () => router.reload({ only: ['units', 'stats'], preserveScroll: true });
+
     const result = flash?.import_result;
     const adaFilter = Object.keys(f).length > 0;
-    const nomorAwal = types.from ?? 1;
-    const jumlahUnitHalaman = types.data.reduce((sum, t) => sum + Number(t.machines_count || 0), 0);
+    const nomorAwal = units.from ?? 1;
     const queryString = new URLSearchParams(f).toString();
 
-    const stats = [
+    const cards = [
         {
-            label: 'Total jenis mesin',
-            value: types.total,
+            label: 'Total unit mesin',
+            value: units.total,
             hint: adaFilter ? 'Sesuai filter aktif' : 'Seluruh inventaris (data QMOS)',
             icon: 'box',
             tone: 'from-blue-500 to-indigo-600',
             soft: 'bg-blue-50 text-blue-600',
         },
         {
-            label: 'Unit di halaman ini',
-            value: jumlahUnitHalaman,
-            hint: `${types.data.length} jenis ditampilkan`,
+            label: 'Jumlah No. Aset',
+            value: stats.jenis ?? 0,
+            hint: 'Kelompok aset berbeda',
             icon: 'layers',
             tone: 'from-violet-500 to-purple-600',
             soft: 'bg-violet-50 text-violet-600',
         },
         {
-            label: 'Filter aktif',
-            value: Object.keys(f).length,
-            hint: adaFilter ? 'Klik Reset untuk menghapus' : 'Menampilkan semua data',
-            icon: 'filter',
-            tone: 'from-cyan-500 to-sky-600',
-            soft: 'bg-cyan-50 text-cyan-600',
+            label: 'Belum ada zona',
+            value: stats.tanpa_zona ?? 0,
+            hint: 'Perlu diatur zonanya',
+            icon: 'alert',
+            tone: 'from-amber-400 to-orange-500',
+            soft: 'bg-amber-50 text-amber-600',
         },
         {
-            label: 'Halaman',
-            value: `${types.current_page ?? 1} / ${types.last_page ?? 1}`,
-            hint: types.total > 0 ? `Data ${types.from}–${types.to}` : 'Belum ada data',
-            icon: 'page',
-            tone: 'from-emerald-500 to-green-600',
-            soft: 'bg-emerald-50 text-emerald-600',
+            label: 'Unit nonaktif',
+            value: stats.nonaktif ?? 0,
+            hint: 'Status dari QMOS',
+            icon: 'power',
+            tone: 'from-rose-400 to-red-600',
+            soft: 'bg-red-50 text-red-600',
         },
     ];
 
     const delay = (ms) => ({ animationDelay: `${ms}ms` });
-
     const td = 'border-b border-r border-slate-100 px-3 py-2.5';
 
     return (
@@ -455,7 +511,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                 <main className="w-full flex-1 px-3 py-4 sm:px-5 2xl:px-8">
                     {/* STAT CARDS */}
                     <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                        {stats.map((item, i) => (
+                        {cards.map((item, i) => (
                             <div
                                 key={item.label}
                                 style={delay(i * 70)}
@@ -489,20 +545,57 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                 <div className="flex flex-wrap items-center gap-2">
                                     <h2 className="text-lg font-bold tracking-tight text-slate-900">Daftar Mesin</h2>
                                     <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-600">
-                                        {types.total} jenis
+                                        {units.total} unit
                                     </span>
                                     {adaFilter && (
                                         <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-violet-600">
                                             Filter aktif
                                         </span>
                                     )}
+                                    {selected.size > 0 && (
+                                        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-600">
+                                            {selected.size} dipilih
+                                        </span>
+                                    )}
                                 </div>
                                 <p className="mt-1 text-[11px] text-slate-400">
-                                    Data mesin mengikuti QMOS. Atur zona unit, lihat unit, dan cetak QR code.
+                                    1 baris = 1 unit mesin, urut No. Aset lalu Urutan Aset (sama seperti QMOS).
                                 </p>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2.5">
+                                {selected.size > 0 && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => cetakQr([...selected])}
+                                            className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 text-xs font-semibold text-blue-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-blue-100 active:translate-y-0"
+                                        >
+                                            <Icon type="print" className="h-4 w-4" />
+                                            Cetak QR terpilih ({selected.size})
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelected(new Set())}
+                                            className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-50"
+                                        >
+                                            <Icon type="close" className="h-3.5 w-3.5" />
+                                            Batal pilih
+                                        </button>
+                                    </>
+                                )}
+
+                                {isAdmin && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setZonaOpen(true)}
+                                        className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3.5 text-xs font-semibold text-violet-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-violet-100 active:translate-y-0"
+                                    >
+                                        <Icon type="layers" className="h-4 w-4" />
+                                        Set Zona
+                                    </button>
+                                )}
+
                                 <a
                                     href={`/machines/export${queryString ? `?${queryString}` : ''}`}
                                     className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-emerald-100 active:translate-y-0"
@@ -533,12 +626,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                                 <Icon type="upload" className="h-4 w-4" />
                                             )}
                                             {uploading ? 'Mengimpor…' : 'Import CSV QMOS'}
-                                            <input
-                                                type="file"
-                                                accept=".csv,.txt"
-                                                onChange={pilihFile}
-                                                className="hidden"
-                                            />
+                                            <input type="file" accept=".csv,.txt" onChange={pilihFile} className="hidden" />
                                         </label>
 
                                         <button
@@ -563,6 +651,7 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                     </div>
 
                     {/* HASIL SINKRON */}
+                    {/* HASIL SINKRON */}
                     {result && hasil && (
                         <div className={`idx-pop relative mb-4 overflow-hidden p-4 ${card}`}>
                             <div className="absolute left-0 top-0 h-full w-1 bg-gradient-to-b from-emerald-400 to-green-600" />
@@ -576,10 +665,81 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                     <p className="mt-0.5 text-sm text-slate-500">
                                         {result.rows} baris dibaca · {result.types_new} jenis baru · {result.units_new} unit baru ·{' '}
                                         {result.units_updated} unit diperbarui
-                                        {result.skipped > 0 && ` · ${result.skipped} baris dilewati (No Mesin belum ada di QMOS)`}
+                                        {result.pruned > 0 && ` · ${result.pruned} unit dihapus (sudah tidak ada di QMOS)`}
+                                        {result.skipped > 0 && ` · ${result.skipped} baris belum bisa dimasukkan`}
                                         .
                                     </p>
 
+                                    {/* UNIT YANG DIHAPUS KARENA SUDAH TIDAK ADA DI QMOS */}
+                                    {result.pruned_rows?.length > 0 && (
+                                        <div className="mt-3 overflow-hidden rounded-xl border border-red-200 bg-red-50/60">
+                                            <p className="px-3.5 py-2.5 text-xs font-semibold text-red-700">
+                                                {result.pruned_rows.length} unit dihapus karena sudah tidak ada di QMOS
+                                            </p>
+                                            <div className="idx-scroll max-h-48 overflow-auto border-t border-red-200/70 bg-white">
+                                                <table className="w-full border-separate border-spacing-0 text-[11px]">
+                                                    <tbody>
+                                                        {result.pruned_rows.map((x, i) => (
+                                                            <tr key={i} className="even:bg-slate-50/60">
+                                                                <td className="whitespace-nowrap px-3 py-1.5 font-mono font-bold text-slate-600">{x.no_mesin}</td>
+                                                                <td className="px-3 py-1.5 text-slate-600">{x.nama ?? '-'}</td>
+                                                                <td className="px-3 py-1.5 text-slate-400">Aset {x.no_asset ?? '-'}</td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* DETAIL BARIS YANG DILEWATI */}
+                                    {result.skipped_rows?.length > 0 && (
+                                        <div className="mt-3 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/70">
+                                            <div className="flex items-start gap-2.5 px-3.5 py-3 text-xs leading-relaxed text-amber-800">
+                                                <Icon type="alert" className="mt-0.5 h-4 w-4 shrink-0" />
+                                                <p>
+                                                    <b>{result.skipped_rows.length} mesin belum bisa dimasukkan</b> karena datanya belum lengkap
+                                                    di QMOS (No. Aset kosong, jadi tidak diketahui masuk kelompok aset yang mana).
+                                                    Lengkapi dulu di QMOS, lalu klik <b>Sinkron QMOS</b> lagi, dan mesin ini akan masuk otomatis.
+                                                </p>
+                                            </div>
+
+                                            <div className="idx-scroll overflow-x-auto border-t border-amber-200/70 bg-white">
+                                                <table className="w-full border-separate border-spacing-0 text-[11px]">
+                                                    <thead>
+                                                        <tr className="bg-amber-100/70 text-amber-900">
+                                                            {['ID QMOS', 'Nomor Mesin', 'Nama Mesin', 'Tipe', 'Merek', 'Post No', 'Penempatan', 'Yang kosong di QMOS'].map((h) => (
+                                                                <th key={h} className="whitespace-nowrap px-3 py-2 text-left font-semibold">{h}</th>
+                                                            ))}
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {result.skipped_rows.map((x, i) => (
+                                                            <tr key={i} className="even:bg-slate-50/60">
+                                                                <td className="border-t border-slate-100 px-3 py-2 text-slate-500">{x.id ?? '-'}</td>
+                                                                <td className="whitespace-nowrap border-t border-slate-100 px-3 py-2 font-mono font-bold text-blue-600">{x.no_mesin}</td>
+                                                                <td className="whitespace-nowrap border-t border-slate-100 px-3 py-2 font-semibold text-slate-700">{x.nama ?? '-'}</td>
+                                                                <td className="border-t border-slate-100 px-3 py-2 font-mono text-slate-600">{x.tipe ?? '-'}</td>
+                                                                <td className="border-t border-slate-100 px-3 py-2 text-slate-600">{x.brand ?? '-'}</td>
+                                                                <td className="border-t border-slate-100 px-3 py-2 text-center text-slate-600">{x.post_no ?? '-'}</td>
+                                                                <td className="whitespace-nowrap border-t border-slate-100 px-3 py-2 text-slate-600">{x.penempatan ?? '-'}</td>
+                                                                <td className="border-t border-slate-100 px-3 py-2">
+                                                                    <div className="flex flex-wrap gap-1">
+                                                                        {x.kosong.map((k) => (
+                                                                            <span key={k} className="rounded-md bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-red-600">{k}</span>
+                                                                        ))}
+                                                                    </div>
+                                                                    {x.catatan && <p className="mt-1 text-[10px] text-slate-400">{x.catatan}</p>}
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* peringatan lain (mis. penghapusan dibatalkan, baris tanpa No Mesin) */}
                                     {result.warnings?.length > 0 && (
                                         <ul className="mt-2 list-disc space-y-0.5 rounded-xl bg-amber-50 py-2 pl-7 pr-3 text-xs text-amber-700">
                                             {result.warnings.map((w, i) => (
@@ -600,12 +760,14 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                             </div>
                         </div>
                     )}
-
                     {/* FILTER */}
                     <div style={delay(340)} className={`idx-rise mb-4 p-4 ${card}`}>
-                        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                             <Filter label="Divisi" value={f.divisi} options={options?.divisi}
                                 onChange={(v) => apply({ divisi: v })} />
+
+                            <Filter label="Kategori" value={f.kategori} options={options?.kategori}
+                                onChange={(v) => apply({ kategori: v })} />
 
                             <Field label="Zona">
                                 <select
@@ -616,28 +778,31 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                     <option value="">Semua</option>
                                     <option value="-">Belum ada zona</option>
                                     {zonaOptions.map((z) => (
-                                        <option key={z.kode} value={z.kode}>
-                                            {z.label}
-                                        </option>
+                                        <option key={z.kode} value={z.kode}>{z.label}</option>
                                     ))}
                                 </select>
                             </Field>
 
-                            <Field label="No. Mesin">
-                                <div className="relative">
-                                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
-                                        <Icon type="search" className="h-4 w-4" />
-                                    </span>
-                                    <input
-                                        type="text"
-                                        value={search}
-                                        onChange={(e) => setSearch(e.target.value)}
-                                        onKeyDown={(e) => e.key === 'Enter' && apply({ search })}
-                                        placeholder="Ketik no. mesin, Enter"
-                                        className={inputClass}
-                                    />
-                                </div>
-                            </Field>
+                            <Filter label="Status" value={f.status} options={STATUS_OPTIONS}
+                                onChange={(v) => apply({ status: v })} />
+
+                            <div className="col-span-2 md:col-span-1">
+                                <Field label="Cari mesin">
+                                    <div className="relative">
+                                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+                                            <Icon type="search" className="h-4 w-4" />
+                                        </span>
+                                        <input
+                                            type="text"
+                                            value={search}
+                                            onChange={(e) => setSearch(e.target.value)}
+                                            onKeyDown={(e) => e.key === 'Enter' && apply({ search })}
+                                            placeholder="Nomor, nama, aset, merek… Enter"
+                                            className={inputClass}
+                                        />
+                                    </div>
+                                </Field>
+                            </div>
 
                             <div className="flex items-end">
                                 {adaFilter && (
@@ -660,6 +825,15 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                             <table className="w-full border-separate border-spacing-0 text-[13px]">
                                 <thead className="text-white">
                                     <tr className="bg-[#0b1a4d]">
+                                        <th className="w-10 border-b border-r border-white/10 bg-gradient-to-b from-[#0b1a4d] to-[#10266b] px-3 py-3">
+                                            <input
+                                                type="checkbox"
+                                                checked={allPageSelected}
+                                                onChange={togglePage}
+                                                aria-label="Pilih semua di halaman ini"
+                                                className="h-4 w-4 cursor-pointer rounded border-white/40 text-blue-600"
+                                            />
+                                        </th>
                                         {HEADERS.map((h) => (
                                             <th
                                                 key={h}
@@ -672,9 +846,9 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                 </thead>
 
                                 <tbody>
-                                    {types.data.length === 0 ? (
+                                    {units.data.length === 0 ? (
                                         <tr>
-                                            <td colSpan={HEADERS.length} className="px-6 py-16 text-center">
+                                            <td colSpan={HEADERS.length + 1} className="px-6 py-16 text-center">
                                                 <div className="flex flex-col items-center">
                                                     <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
                                                         <Icon type="box" className="h-7 w-7 text-slate-400" />
@@ -691,91 +865,117 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
                                             </td>
                                         </tr>
                                     ) : (
-                                        types.data.map((t, i) => (
-                                            <tr
-                                                key={t.id}
-                                                style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
-                                                className="idx-row group transition-colors duration-200 even:bg-slate-50/50 hover:bg-blue-50/50"
-                                            >
-                                                <td className={`${td} bg-slate-50/80 text-center font-semibold text-slate-500`}>
-                                                    {nomorAwal + i}
-                                                </td>
-                                                <td className={`${td} whitespace-nowrap text-slate-600`}>{t.divisi}</td>
-                                                <td className={`${td} text-center`}>
-                                                    {t.kategori && (
-                                                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                                                            {t.kategori}
-                                                        </span>
-                                                    )}
-                                                </td>
-                                                <td className={`${td} whitespace-nowrap font-semibold text-slate-800`}>{t.nama_alat}</td>
-                                                <td className={`${td} text-center font-medium text-slate-600`}>{t.no_asset}</td>
-                                                <td className={`${td} text-center`}>
-                                                    <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-600">
-                                                        {t.machines_count}
-                                                    </span>
-                                                </td>
-                                                <td className={`${td} whitespace-nowrap font-mono text-xs font-medium text-slate-700`}>{t.no_kontrol_raw}</td>
+                                        units.data.map((u, i) => {
+                                            const on = selected.has(u.id);
 
-                                                {/* ZONA */}
-                                                <td className={`${td} whitespace-nowrap`}>
-                                                    <div className="flex flex-wrap gap-1">
-                                                        {(t.zona_ringkas ?? []).map((z) => (
-                                                            <span
-                                                                key={z.zona ?? 'kosong'}
-                                                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                                                                    z.zona ? 'bg-violet-50 text-violet-600' : 'bg-amber-50 text-amber-600'
-                                                                }`}
-                                                            >
-                                                                {z.zona ? `Z${z.zona}` : 'Belum'} · {z.n}
-                                                            </span>
-                                                        ))}
-                                                    </div>
-                                                </td>
-
-                                                <td className="border-b border-slate-100 px-3 py-2.5">
-                                                    <div className="flex items-center justify-center gap-1.5">
+                                            return (
+                                                <tr
+                                                    key={u.id}
+                                                    style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
+                                                    className={`idx-row group transition-colors duration-200 hover:bg-blue-50/50 ${
+                                                        on ? 'bg-blue-50/60' : 'even:bg-slate-50/50'
+                                                    }`}
+                                                >
+                                                    <td className={`${td} text-center`}>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={on}
+                                                            onChange={() => toggleOne(u.id)}
+                                                            aria-label={`Pilih ${u.no_kontrol}`}
+                                                            className="h-4 w-4 cursor-pointer rounded border-slate-300 text-blue-600 focus:ring-blue-400"
+                                                        />
+                                                    </td>
+                                                    <td className={`${td} bg-slate-50/80 text-center font-semibold text-slate-500`}>
+                                                        {nomorAwal + i}
+                                                    </td>
+                                                    <td className={`${td} whitespace-nowrap`}>
                                                         <button
                                                             type="button"
-                                                            title="Lihat unit, zona & QR"
-                                                            aria-label="Lihat unit, zona dan QR"
-                                                            onClick={() => setUnitTypeId(t.id)}
-                                                            className={`${iconBtn} bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white hover:shadow-blue-500/30`}
+                                                            onClick={() => setDetail(u)}
+                                                            className="cursor-pointer font-mono text-xs font-bold text-blue-600 hover:underline"
                                                         >
-                                                            <Icon type="eye" />
+                                                            {u.no_kontrol}
                                                         </button>
-                                                        {isAdmin && (
+                                                    </td>
+                                                    <td className={`${td} whitespace-nowrap font-semibold text-slate-800`}>{u.nama_mesin}</td>
+                                                    <td className={`${td} whitespace-nowrap text-center font-mono text-xs text-slate-600`}>{u.tipe_mesin}</td>
+                                                    <td className={`${td} text-center font-medium text-slate-600`}>{u.no_asset}</td>
+                                                    <td className={`${td} text-center`}>
+                                                        <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-600">
+                                                            {u.urutan ?? '-'}
+                                                        </span>
+                                                    </td>
+                                                    <td className={`${td} text-center text-slate-600`}>{u.plant}</td>
+                                                    <td className={`${td} whitespace-nowrap text-slate-600`}>{u.divisi}</td>
+                                                    <td className={`${td} text-center`}>
+                                                        {u.kategori && (
+                                                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                                                {u.kategori}
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td className={`${td} text-center`}>
+                                                        <span
+                                                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                                                u.zona ? 'bg-violet-50 text-violet-600' : 'bg-amber-50 text-amber-600'
+                                                            }`}
+                                                        >
+                                                            {u.zona ? `Z${u.zona}` : 'Belum'}
+                                                        </span>
+                                                    </td>
+                                                    <td className={`${td} text-center`}>
+                                                        <span
+                                                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                                                u.is_active
+                                                                    ? 'bg-emerald-100 text-emerald-700'
+                                                                    : 'bg-red-100 text-red-600'
+                                                            }`}
+                                                        >
+                                                            {u.is_active ? 'Aktif' : 'Nonaktif'}
+                                                        </span>
+                                                    </td>
+                                                    <td className="border-b border-slate-100 px-3 py-2.5">
+                                                        <div className="flex items-center justify-center gap-1.5">
                                                             <button
                                                                 type="button"
-                                                                title="Set zona seluruh unit"
-                                                                aria-label="Set zona"
-                                                                onClick={() => setZonaType(t)}
-                                                                className={`${iconBtn} bg-violet-50 text-violet-600 hover:bg-violet-600 hover:text-white hover:shadow-violet-500/30`}
+                                                                title="Lihat detail & QR"
+                                                                aria-label="Lihat detail dan QR"
+                                                                onClick={() => setDetail(u)}
+                                                                className={`${iconBtn} bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white hover:shadow-blue-500/30`}
                                                             >
-                                                                <Icon type="layers" />
+                                                                <Icon type="eye" />
                                                             </button>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        ))
+                                                            <button
+                                                                type="button"
+                                                                title="Cetak label QR"
+                                                                aria-label="Cetak label QR"
+                                                                onClick={() => cetakQr([u.id])}
+                                                                className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-700 hover:text-white hover:shadow-slate-500/30`}
+                                                            >
+                                                                <Icon type="print" />
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })
                                     )}
                                 </tbody>
                             </table>
                         </div>
 
                         {/* PAGINATION */}
-                        {types.last_page > 1 && (
+                        {units.last_page > 1 && (
                             <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
                                 <p className="text-sm text-slate-500">
                                     Menampilkan{' '}
-                                    <span className="font-semibold text-slate-700">{types.from}</span> -{' '}
-                                    <span className="font-semibold text-slate-700">{types.to}</span> dari{' '}
-                                    <span className="font-semibold text-slate-700">{types.total}</span> data
+                                    <span className="font-semibold text-slate-700">{units.from}</span> -{' '}
+                                    <span className="font-semibold text-slate-700">{units.to}</span> dari{' '}
+                                    <span className="font-semibold text-slate-700">{units.total}</span> unit
                                 </p>
 
                                 <div className="flex flex-wrap gap-1.5">
-                                    {types.links.map((l, i) => (
+                                    {units.links.map((l, i) => (
                                         <Link
                                             key={i}
                                             href={l.url || '#'}
@@ -807,40 +1007,37 @@ export default function Index({ types, filters = {}, options, zonaOptions = [] }
 
             {/* TOAST SUKSES */}
             {showSuccess && (
-                <Toast
-                    tone="emerald"
-                    icon="check"
-                    title="Berhasil"
-                    message={successMessage}
-                    onClose={() => setShowSuccess(false)}
-                />
+                <Toast tone="emerald" icon="check" title="Berhasil" message={successMessage}
+                    onClose={() => setShowSuccess(false)} />
             )}
 
-            {/* TOAST ERROR SINKRON / IMPORT */}
+            {/* TOAST ERROR */}
             {errorMessage && (
-                <Toast
-                    tone="red"
-                    icon="alert"
-                    title="Gagal"
-                    message={errorMessage}
-                    onClose={() => setErrorMessage('')}
-                />
+                <Toast tone="red" icon="alert" title="Gagal" message={errorMessage}
+                    onClose={() => setErrorMessage('')} />
             )}
 
-            {/* POP UP UNIT, ZONA & QR */}
-            {unitTypeId && (
-                <MachineUnitsModal
-                    typeId={unitTypeId}
+            {/* DETAIL UNIT + QR */}
+            {detail && (
+                <MachineDetailModal
+                    unit={detail}
                     zonaOptions={zonaOptions}
                     canEdit={isAdmin}
-                    onChanged={() => router.reload({ only: ['types'], preserveScroll: true })}
-                    onClose={() => setUnitTypeId(null)}
+                    onChanged={refresh}
+                    onClose={() => setDetail(null)}
                 />
             )}
 
-            {/* SET ZONA SATU JENIS */}
-            {zonaType && (
-                <ZonaTypeModal type={zonaType} zonaOptions={zonaOptions} onClose={() => setZonaType(null)} />
+            {/* SET ZONA (terpilih / semua hasil filter) */}
+            {zonaOpen && (
+                <ZonaModal
+                    selectedIds={[...selected]}
+                    totalFiltered={units.total}
+                    filters={f}
+                    zonaOptions={zonaOptions}
+                    onDone={() => setSelected(new Set())}
+                    onClose={() => setZonaOpen(false)}
+                />
             )}
         </>
     );

@@ -21,10 +21,12 @@ class Machine extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'qmos_no'        => 'integer',
-        'urutan'         => 'integer',
-        'tahun'          => 'integer',
-        'qmos_synced_at' => 'datetime',
+        'qmos_no'         => 'integer',
+        'qmos_machine_id' => 'integer',
+        'urutan'          => 'integer',
+        'tahun'           => 'integer',
+        'is_active'       => 'boolean',
+        'qmos_synced_at'  => 'datetime',
     ];
 
     public function type(): BelongsTo

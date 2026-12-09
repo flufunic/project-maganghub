@@ -13,6 +13,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -24,74 +25,112 @@ use Throwable;
 
 class MachineController extends Controller
 {
-    private const FILTERS = ['divisi', 'zona', 'search'];
+    private const FILTERS = ['divisi', 'kategori', 'zona', 'status', 'search'];
+
+    /* ---------------------------------------------------------------
+     | QUERY UNIT (1 baris = 1 unit mesin, seperti QMOS)
+     --------------------------------------------------------------- */
+    private function unitQuery(array $f)
+    {
+        return Machine::query()
+            ->join('machine_types as mt', 'mt.id', '=', 'machines.machine_type_id')
+            ->leftJoin('machine_categories as mc', 'mc.id', '=', 'mt.machine_category_id')
+            ->whereNull('mt.deleted_at')
+            ->select('machines.*')
+            ->when($f['divisi'] ?? null, fn ($q, $v) => $q->where('mt.divisi', $v))
+            ->when($f['kategori'] ?? null, fn ($q, $v) => $q->where('mc.nama', $v))
+            // zona: '-' = unit yang belum diberi zona
+            ->when($f['zona'] ?? null, fn ($q, $v) => $v === '-'
+                ? $q->whereNull('machines.zona')
+                : $q->where('machines.zona', $v))
+            ->when($f['status'] ?? null, fn ($q, $v) => $v === 'nonaktif'
+                ? $q->where('machines.is_active', false)
+                : $q->where('machines.is_active', true))
+            ->when($f['search'] ?? null, fn ($q, $v) => $q->where(function ($q) use ($v) {
+                $q->where('machines.no_kontrol', 'like', "%{$v}%")
+                  ->orWhere('machines.nama_mesin', 'like', "%{$v}%")
+                  ->orWhere('machines.tipe_mesin', 'like', "%{$v}%")
+                  ->orWhere('machines.brand', 'like', "%{$v}%")
+                  ->orWhere('mt.no_asset', 'like', "%{$v}%")
+                  ->orWhere('mt.nama_alat', 'like', "%{$v}%");
+            }));
+    }
+
+    /** Urutan: No. Aset (angka dulu, lalu yang bukan angka), lalu Urutan Aset */
+    private function orderUnits($q)
+    {
+        return $q
+            ->orderByRaw("CASE WHEN mt.no_asset REGEXP '^[0-9]+$' THEN 0 ELSE 1 END")
+            ->orderByRaw('CAST(mt.no_asset AS UNSIGNED)')
+            ->orderBy('mt.no_asset')
+            ->orderBy('machines.urutan')
+            ->orderBy('machines.no_kontrol');
+    }
+
+    private const WITH_TYPE = ['type:id,plant,no_asset,nama_alat,divisi,divisi_kode,machine_category_id', 'type.category:id,nama'];
+
+    private function unitRow(Machine $m): array
+    {
+        $t = $m->type;
+
+        return [
+            'id'               => $m->id,
+            'no_kontrol'       => $m->no_kontrol,
+            'nama_mesin'       => $m->nama_mesin ?: $t?->nama_alat,
+            'tipe_mesin'       => $m->tipe_mesin,
+            'brand'            => $m->brand,
+            'post_no'          => $m->post_no,
+            'line'             => $m->line,
+            'placement_status' => $m->placement_status,
+            'barcode'          => $m->barcode,
+            'urutan'           => $m->urutan,
+            'tahun'            => $m->tahun,
+            'zona'             => $m->zona,
+            'is_active'        => (bool) ($m->is_active ?? true),
+            'no_asset'         => $t?->no_asset,
+            'plant'            => $t?->plant,
+            'divisi'           => $t?->divisi,
+            'divisi_kode'      => $t?->divisi_kode,
+            'kategori'         => $t?->category?->nama,
+        ];
+    }
 
     /* ---------------------------------------------------------------
      | DAFTAR
      --------------------------------------------------------------- */
-    private function typeQuery(Request $request)
-    {
-        return MachineType::query()
-            ->when($request->divisi, fn ($q, $v) => $q->where('divisi', $v))
-            // zona: jenis yang punya minimal 1 unit di zona itu; '-' = ada unit yang belum diberi zona
-            ->when($request->zona, fn ($q, $v) => $q->whereHas('machines', fn ($m) => $v === '-'
-                ? $m->whereNull('zona')
-                : $m->where('zona', $v)))
-            // No. Mesin
-            ->when($request->search, fn ($q, $v) => $q->where(function ($q) use ($v) {
-                $q->where('no_kontrol_raw', 'like', "%{$v}%")
-                  ->orWhereHas('machines', fn ($m) => $m->where('no_kontrol', 'like', "%{$v}%"));
-            }));
-    }
-
-    /** ringkasan zona per jenis: [type_id => [{zona:'3', n:20}, {zona:null, n:5}]] */
-    private function zonaRingkas($typeIds)
-    {
-        return Machine::whereIn('machine_type_id', $typeIds)
-            ->selectRaw('machine_type_id, zona, COUNT(*) as n')
-            ->groupBy('machine_type_id', 'zona')
-            ->get()
-            ->groupBy('machine_type_id')
-            ->map(fn ($rows) => $rows
-                ->map(fn ($r) => ['zona' => $r->zona, 'n' => (int) $r->n])
-                ->values());
-    }
-
     public function index(Request $request)
     {
-        $types = $this->typeQuery($request)
-            ->with('category')
-            ->withCount('machines')
-            ->orderBy('divisi')
-            ->orderBy('id') // urutan masuk = urutan QMOS
+        $filters = $request->only(self::FILTERS);
+        $base    = $this->unitQuery($filters);
+
+        $stats = [
+            'jenis'      => (clone $base)->distinct()->count('machines.machine_type_id'),
+            'tanpa_zona' => (clone $base)->whereNull('machines.zona')->count(),
+            'nonaktif'   => (clone $base)->where('machines.is_active', false)->count(),
+        ];
+
+        $units = $this->orderUnits($base)
+            ->with(self::WITH_TYPE)
             ->paginate(25)
             ->withQueryString();
 
-        $ringkas = $this->zonaRingkas($types->pluck('id'));
-
-        $types->getCollection()->transform(function ($t) use ($ringkas) {
-            $t->setAttribute('kategori', $t->category?->nama); // frontend baca t.kategori
-            $t->unsetRelation('category');
-            $t->zona_ringkas = $ringkas[$t->id] ?? collect();
-
-            return $t;
-        });
-
-        $opt = fn (string $col) => MachineType::whereNotNull($col)
-            ->distinct()->orderBy($col)->pluck($col);
+        $units->getCollection()->transform(fn ($m) => $this->unitRow($m));
 
         return Inertia::render('Machines/Index', [
-            'types'       => $types,
-            'filters'     => $request->only(self::FILTERS),
+            'units'       => $units,
+            'filters'     => $filters,
+            'stats'       => $stats,
             'zonaOptions' => collect(config('mtc.zona_divisi', []))
                 ->map(fn ($nama, $kode) => ['kode' => (string) $kode, 'label' => "Zona {$kode} - {$nama}"])
                 ->values(),
             'options'     => [
-                'divisi' => $opt('divisi'),
+                'divisi'   => MachineType::whereNotNull('divisi')->distinct()->orderBy('divisi')->pluck('divisi'),
+                'kategori' => MachineCategory::orderBy('nama')->pluck('nama'),
             ],
         ]);
     }
 
+    /** (dipertahankan untuk kompatibilitas modal lama) */
     public function units(MachineType $type)
     {
         $type->load('category');
@@ -103,7 +142,8 @@ class MachineController extends Controller
             'machines' => $type->machines()
                 ->orderBy('urutan')
                 ->orderBy('no_kontrol')
-                ->get(['id', 'no_kontrol', 'barcode', 'zona', 'tahun']),
+                ->get(['id', 'no_kontrol', 'barcode', 'zona', 'tahun',
+                       'tipe_mesin', 'brand', 'post_no', 'line', 'placement_status', 'is_active']),
         ]);
     }
 
@@ -115,7 +155,6 @@ class MachineController extends Controller
         return "Sinkron QMOS selesai: {$r['units_new']} unit baru, {$r['units_updated']} unit diperbarui, {$r['types_new']} jenis baru.";
     }
 
-    /** Tarik data dari API QMOS */
     public function syncQmos(Request $request)
     {
         abort_unless($request->user()?->role === 'admin', 403);
@@ -136,7 +175,6 @@ class MachineController extends Controller
             ->with('import_result', $result);
     }
 
-    /** Import file CSV hasil export QMOS (cadangan selama API belum tersambung) */
     public function importCsv(Request $request)
     {
         abort_unless($request->user()?->role === 'admin', 403);
@@ -166,18 +204,13 @@ class MachineController extends Controller
     }
 
     /* ---------------------------------------------------------------
-     | EXPORT EXCEL (1 sheet, ikut filter yang sedang aktif)
+     | EXPORT EXCEL (1 sheet, 1 baris = 1 unit, ikut filter aktif)
      --------------------------------------------------------------- */
     public function export(Request $request)
     {
-        $types = $this->typeQuery($request)
-            ->with('category')
-            ->withCount('machines')
-            ->orderBy('divisi')
-            ->orderBy('id')
+        $units = $this->orderUnits($this->unitQuery($request->only(self::FILTERS)))
+            ->with(self::WITH_TYPE)
             ->get();
-
-        $ringkas = $this->zonaRingkas($types->pluck('id'));
 
         $spreadsheet = new Spreadsheet();
         $spreadsheet->getProperties()
@@ -185,7 +218,7 @@ class MachineController extends Controller
             ->setTitle('Daftar Inventaris Mesin');
         $spreadsheet->getDefaultStyle()->getFont()->setName('Calibri')->setSize(10);
 
-        $this->xlSheetTypes($spreadsheet->getActiveSheet(), $types, $ringkas, $request);
+        $this->xlSheetUnits($spreadsheet->getActiveSheet(), $units, $request);
 
         $filename = 'daftar-mesin-' . now()->format('Ymd-His') . '.xlsx';
 
@@ -232,7 +265,6 @@ class MachineController extends Controller
         $sheet->getRowDimension(3)->setRowHeight(10);
     }
 
-    /** Kartu ringkasan: label di baris $from, nilai di baris di bawahnya */
     private function xlCard(Worksheet $sheet, string $from, string $to, string $label, $value, string $accent, int $valueSize = 18): void
     {
         $row = (int) preg_replace('/\D/', '', $from);
@@ -278,18 +310,18 @@ class MachineController extends Controller
         $sheet->getHeaderFooter()->setOddFooter("&L&8{$footer}&R&8Halaman &P dari &N");
     }
 
-    /* ---------- SHEET: DAFTAR MESIN ---------- */
-    private function xlSheetTypes(Worksheet $s, Collection $types, Collection $ringkas, Request $request): void
+    /* ---------- SHEET: DAFTAR MESIN (per unit) ---------- */
+    private function xlSheetUnits(Worksheet $s, Collection $units, Request $request): void
     {
         $s->setTitle('Daftar Mesin');
         $s->getTabColor()->setRGB('1D4ED8');
         $s->setShowGridlines(false);
         $s->getSheetView()->setZoomScale(100);
 
-        // A No | B Divisi | C Kategori | D Nama Alat | E No. Asset | F Qty | G No. Mesin | H Zona
-        $heads  = ['No', 'Divisi', 'Kategori', 'Nama Alat', 'No. Asset', 'Qty', 'No. Mesin (QMOS)', 'Zona'];
-        $widths = [6, 18, 12, 34, 11, 8, 42, 28];
-        $last   = Coordinate::stringFromColumnIndex(count($heads)); // H
+        // A No | B Nomor Mesin | C Nama Mesin | D Tipe | E No. Aset | F Urutan Aset | G Plant | H Divisi | I Kategori | J Zona | K Status
+        $heads  = ['No', 'Nomor Mesin', 'Nama Mesin', 'Tipe', 'No. Aset', 'Urutan Aset', 'Plant', 'Divisi', 'Kategori', 'Zona', 'Status'];
+        $widths = [6, 28, 34, 12, 10, 11, 8, 18, 12, 10, 11];
+        $last   = Coordinate::stringFromColumnIndex(count($heads)); // K
 
         foreach ($widths as $i => $w) {
             $s->getColumnDimensionByColumn($i + 1)->setWidth($w);
@@ -307,11 +339,14 @@ class MachineController extends Controller
             $last
         );
 
+        $jenis    = $units->pluck('type.no_asset')->filter()->unique()->count();
+        $kategori = $units->pluck('type.category.nama')->filter()->unique()->count();
+
         /* kartu ringkasan (baris 4-5) */
-        $this->xlCard($s, 'A4', 'C4', 'JENIS MESIN', $types->count(), '1D4ED8');
-        $this->xlCard($s, 'D4', 'D4', 'TOTAL UNIT', (int) $types->sum('machines_count'), '6D28D9');
-        $this->xlCard($s, 'E4', 'F4', 'KATEGORI', $types->pluck('category.nama')->filter()->unique()->count(), '059669');
-        $this->xlCard($s, 'G4', 'H4', 'FILTER', $filters ?: 'Semua data', '475569', 9);
+        $this->xlCard($s, 'A4', 'B4', 'TOTAL UNIT', $units->count(), '1D4ED8');
+        $this->xlCard($s, 'C4', 'C4', 'NO. ASET', $jenis, '6D28D9');
+        $this->xlCard($s, 'D4', 'G4', 'KATEGORI', $kategori, '059669');
+        $this->xlCard($s, 'H4', 'K4', 'FILTER', $filters ?: 'Semua data', '475569', 9);
         $s->getRowDimension(6)->setRowHeight(10);
 
         /* header kolom (baris 8) */
@@ -332,7 +367,7 @@ class MachineController extends Controller
         $first = 9;
         $r     = $first;
 
-        if ($types->isEmpty()) {
+        if ($units->isEmpty()) {
             $s->setCellValue("A{$r}", 'Tidak ada data yang cocok dengan filter.');
             $s->mergeCells("A{$r}:{$last}{$r}");
             $s->getStyle("A{$r}")->applyFromArray([
@@ -343,15 +378,27 @@ class MachineController extends Controller
             $r++;
         }
 
-        foreach ($types as $i => $t) {
-            $zona = collect($ringkas[$t->id] ?? [])
-                ->map(fn ($z) => ($z['zona'] ? "Z{$z['zona']}" : 'Belum') . ': ' . $z['n'])
-                ->implode('  ·  ');
+        foreach ($units as $i => $m) {
+            $t     = $m->type;
+            $aktif = (bool) ($m->is_active ?? true);
 
             $s->fromArray([
-                $i + 1, $t->divisi, $t->category?->nama, $t->nama_alat, $t->no_asset,
-                (int) $t->machines_count, $t->no_kontrol_raw, $zona,
+                $i + 1,
+                null, // B diisi sebagai teks di bawah (supaya "05" tidak jadi 5)
+                $m->nama_mesin ?: $t?->nama_alat,
+                $m->tipe_mesin,
+                $t?->no_asset,
+                $m->urutan,
+                $t?->plant,
+                $t?->divisi,
+                $t?->category?->nama,
+                $m->zona ? "Zona {$m->zona}" : '-',
+                $aktif ? 'Aktif' : 'Nonaktif',
             ], null, "A{$r}");
+
+            $s->setCellValueExplicit("B{$r}", (string) $m->no_kontrol, DataType::TYPE_STRING);
+
+            $s->getStyle("K{$r}")->getFont()->setBold(true)->getColor()->setRGB($aktif ? '047857' : 'DC2626');
 
             if ($i % 2 === 1) {
                 $s->getStyle("A{$r}:{$last}{$r}")->getFill()
@@ -367,16 +414,15 @@ class MachineController extends Controller
         /* baris total */
         $tot = $r;
         $s->setCellValue("A{$tot}", 'TOTAL');
-        $s->mergeCells("A{$tot}:E{$tot}");
-        $s->setCellValue("F{$tot}", "=SUM(F{$first}:F{$end})");
-        $s->setCellValue("G{$tot}", $types->count() . ' jenis mesin  ·  ' . (int) $types->sum('machines_count') . ' unit');
-        $s->mergeCells("G{$tot}:{$last}{$tot}");
+        $s->mergeCells("A{$tot}:C{$tot}");
+        $s->setCellValue("D{$tot}", $units->count() . ' unit  ·  ' . $jenis . ' no. aset');
+        $s->mergeCells("D{$tot}:{$last}{$tot}");
         $s->getStyle("A{$tot}:{$last}{$tot}")->applyFromArray([
             'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill'      => $this->xlFill('0B1A4D'),
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
         ]);
-        $s->getStyle("G{$tot}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setIndent(1);
+        $s->getStyle("D{$tot}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setIndent(1);
         $s->getRowDimension($tot)->setRowHeight(26);
 
         /* gaya isi tabel */
@@ -385,21 +431,20 @@ class MachineController extends Controller
             'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
         ]);
         $s->getStyle("A{$first}:A{$end}")->getFont()->setBold(true)->getColor()->setRGB('94A3B8');
-        $s->getStyle("D{$first}:D{$end}")->getFont()->setBold(true)->getColor()->setRGB('0F172A');
-        $s->getStyle("F{$first}:F{$end}")->getFont()->setBold(true)->getColor()->setRGB('1D4ED8');
-        $s->getStyle("G{$first}:G{$end}")->getFont()->setName('Consolas')->setSize(9);
+        $s->getStyle("B{$first}:B{$end}")->getFont()->setName('Consolas')->setSize(9)->setBold(true)->getColor()->setRGB('1D4ED8');
+        $s->getStyle("C{$first}:C{$end}")->getFont()->setBold(true)->getColor()->setRGB('0F172A');
 
-        foreach (['A', 'C', 'E', 'F'] as $col) {
+        foreach (['A', 'D', 'E', 'F', 'G', 'I', 'J', 'K'] as $col) {
             $s->getStyle("{$col}{$first}:{$col}{$end}")->getAlignment()
                 ->setHorizontal(Alignment::HORIZONTAL_CENTER);
         }
-        foreach (['B', 'D', 'G', 'H'] as $col) {
+        foreach (['B', 'C', 'H'] as $col) {
             $s->getStyle("{$col}{$first}:{$col}{$end}")->getAlignment()
                 ->setHorizontal(Alignment::HORIZONTAL_LEFT)->setIndent(1);
         }
 
-        $s->freezePane('E9');
-        if ($types->isNotEmpty()) {
+        $s->freezePane('C9');
+        if ($units->isNotEmpty()) {
             $s->setAutoFilter("A8:{$last}{$end}");
         }
 
@@ -407,7 +452,7 @@ class MachineController extends Controller
     }
 
     /* ---------------------------------------------------------------
-     | PRINT QR  (barcode = barcode dari QMOS)
+     | PRINT QR  (barcode = qr_content dari QMOS)
      --------------------------------------------------------------- */
     public function printBarcodes(Request $request)
     {
@@ -419,35 +464,51 @@ class MachineController extends Controller
 
         abort_if(empty($data['type_id']) && empty($data['ids']), 422, 'Tidak ada unit yang dipilih.');
 
-        $machines = Machine::with('type')
-            ->when(!empty($data['type_id']), fn ($q) => $q->where('machine_type_id', $data['type_id']))
-            ->when(!empty($data['ids']), fn ($q) => $q->whereIn('id', $data['ids']))
-            ->orderBy('machine_type_id')
-            ->orderBy('urutan')
-            ->orderBy('no_kontrol')
+        $machines = $this->orderUnits($this->unitQuery([]))
+            ->when(!empty($data['type_id']), fn ($q) => $q->where('machines.machine_type_id', $data['type_id']))
+            ->when(!empty($data['ids']), fn ($q) => $q->whereIn('machines.id', $data['ids']))
+            ->with('type')
             ->get();
 
         return Inertia::render('Machines/PrintBarcodes', ['machines' => $machines]);
     }
 
-    /** Set zona banyak unit: per jenis mesin (type_id) dan/atau unit terpilih (ids). zona kosong = hapus. */
+    /**
+     * Set zona banyak unit:
+     *  - ids          : unit terpilih
+     *  - type_id      : semua unit satu jenis
+     *  - semua_hasil  : semua unit hasil filter ("filter" = filter yang sedang aktif)
+     * zona kosong = hapus zona.
+     */
     public function setZona(Request $request)
     {
         abort_unless($request->user()?->role === 'admin', 403);
 
         $data = $request->validate([
-            'zona'    => ['nullable', Rule::in(array_map('strval', array_keys(config('mtc.zona_divisi', []))))],
-            'type_id' => 'nullable|integer|exists:machine_types,id',
-            'ids'     => 'nullable|array',
-            'ids.*'   => 'integer',
+            'zona'        => ['nullable', Rule::in(array_map('strval', array_keys(config('mtc.zona_divisi', []))))],
+            'type_id'     => 'nullable|integer|exists:machine_types,id',
+            'ids'         => 'nullable|array',
+            'ids.*'       => 'integer',
+            'semua_hasil' => 'nullable|boolean',
+            'filter'      => 'nullable|array',
         ]);
 
-        abort_if(empty($data['type_id']) && empty($data['ids']), 422, 'Tidak ada unit yang dipilih.');
+        abort_if(
+            empty($data['type_id']) && empty($data['ids']) && empty($data['semua_hasil']),
+            422,
+            'Tidak ada unit yang dipilih.'
+        );
 
-        $n = Machine::query()
-            ->when(!empty($data['type_id']), fn ($q) => $q->where('machine_type_id', $data['type_id']))
-            ->when(!empty($data['ids']), fn ($q) => $q->whereIn('id', $data['ids']))
-            ->update(['zona' => $data['zona'] ?: null]);
+        $q = Machine::query();
+
+        if (!empty($data['semua_hasil'])) {
+            $q->whereIn('id', $this->unitQuery($data['filter'] ?? [])->pluck('machines.id'));
+        } else {
+            $q->when(!empty($data['type_id']), fn ($x) => $x->where('machine_type_id', $data['type_id']))
+              ->when(!empty($data['ids']), fn ($x) => $x->whereIn('id', $data['ids']));
+        }
+
+        $n = $q->update(['zona' => $data['zona'] ?: null]);
 
         if ($request->expectsJson()) {
             return response()->json(['updated' => $n]);
@@ -458,13 +519,8 @@ class MachineController extends Controller
 
     public function printAll(Request $request)
     {
-        $machines = Machine::with('type:id,nama_alat,no_asset,divisi')
-            ->whereIn('machine_type_id', $this->typeQuery($request)->select('machine_types.id'))
-            ->when($request->zona, fn ($q, $v) => $v === '-' ? $q->whereNull('zona') : $q->where('zona', $v))
-            ->when($request->search, fn ($q, $v) => $q->where('no_kontrol', 'like', "%{$v}%"))
-            ->orderBy('machine_type_id')
-            ->orderBy('urutan')
-            ->orderBy('no_kontrol')
+        $machines = $this->orderUnits($this->unitQuery($request->only(self::FILTERS)))
+            ->with('type:id,nama_alat,no_asset,divisi')
             ->get();
 
         return Inertia::render('Machines/PrintBarcodes', ['machines' => $machines]);

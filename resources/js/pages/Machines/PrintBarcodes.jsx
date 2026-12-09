@@ -17,13 +17,17 @@ const CARD_H = 50;
 const GAP = 6;
 const QR_MM = 31;
 
+/* Isi QR = barcode dari QMOS (qr_content). Cadangan: No. Mesin.
+   Dipakai di SEMUA tempat supaya QR layar, QR cetak, dan kode yang disalin selalu sama. */
+const qrValue = (m) => String(m?.barcode || m?.no_kontrol || '');
+
 /* ------------------------------------------------------------------
 | QR bergaya: titik bulat + pojok rounded + badge di tengah
 | Ukuran mengikuti parent (h-full w-full), bungkus dengan div ber-ukuran.
 ------------------------------------------------------------------ */
 function StyledQr({ value, label = 'FJI' }) {
     const { n, dots, finders } = useMemo(() => {
-        const qr = QRCode.create(value, { errorCorrectionLevel: 'H' });
+        const qr = QRCode.create(value || ' ', { errorCorrectionLevel: 'H' });
         const n = qr.modules.size;
         const data = qr.modules.data;
         const center = n / 2;
@@ -100,12 +104,12 @@ function ScanFrame({ children, className = '' }) {
     );
 }
 
-/* QR: pakai gambar dari QMOS kalau ada (m.qr_image), kalau tidak dibuat dari barcode */
+/* QR: pakai gambar dari QMOS kalau ada (m.qr_image), kalau tidak dibuat dari barcode QMOS */
 function QrView({ m }) {
     if (m.qr_image) {
         return <img src={m.qr_image} alt={`QR ${m.no_kontrol}`} className="h-full w-full object-contain" />;
     }
-    return <StyledQr value={String(m.barcode ?? m.no_kontrol)} />;
+    return <StyledQr value={qrValue(m)} />;
 }
 
 /* Baris info kecil: label di kiri, nilai di kanan */
@@ -136,10 +140,11 @@ export default function PrintBarcodes({ machines = [] }) {
     const qrRef = useRef(null);
 
     /* ---------- field mesin ---------- */
-    const namaAlat = (m) => m.type?.nama_alat ?? 'Lainnya';
+    const namaAlat = (m) => m.nama_mesin || m.type?.nama_alat || 'Lainnya';
     const divisiOf = (m) => m.type?.divisi ?? '-';
     const assetOf = (m) => m.type?.no_asset ?? '-';
     const noKontrol = (m) => m.no_kontrol ?? '-';
+    const tipeMesinOf = (m) => m.tipe_mesin || '';
 
     /* ---------- derived ---------- */
     const tipeCounts = useMemo(() => {
@@ -157,9 +162,10 @@ export default function PrintBarcodes({ machines = [] }) {
             const okQuery =
                 !q ||
                 String(m.no_kontrol ?? '').toLowerCase().includes(q) ||
-                String(m.barcode ?? '').toLowerCase().includes(q) ||
+                qrValue(m).toLowerCase().includes(q) ||
                 String(divisiOf(m)).toLowerCase().includes(q) ||
                 String(assetOf(m)).toLowerCase().includes(q) ||
+                String(tipeMesinOf(m)).toLowerCase().includes(q) ||
                 namaAlat(m).toLowerCase().includes(q);
             return okTipe && okQuery;
         });
@@ -202,7 +208,7 @@ export default function PrintBarcodes({ machines = [] }) {
 
     const copyCode = async (m) => {
         try {
-            await navigator.clipboard.writeText(String(m.barcode));
+            await navigator.clipboard.writeText(qrValue(m));
             showToast(`Kode ${noKontrol(m)} disalin`);
         } catch {
             showToast('Gagal menyalin kode', 'error');
@@ -225,7 +231,7 @@ export default function PrintBarcodes({ machines = [] }) {
         const href = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = href;
-        a.download = `qr-${noKontrol(m)}.svg`;
+        a.download = `qr-${String(noKontrol(m)).replace(/[\\/]/g, '-')}.svg`;
         a.click();
         URL.revokeObjectURL(href);
         showToast('QR berhasil diunduh');
@@ -346,7 +352,7 @@ export default function PrintBarcodes({ machines = [] }) {
 
                             <div className="min-w-0">
                                 <h1 className="truncate text-base font-semibold tracking-tight text-white sm:text-lg">QR Mesin</h1>
-                                <p className="truncate text-xs text-blue-200/80">Label QR untuk daftar mesin</p>
+                                <p className="truncate text-xs text-blue-200/80">Label QR sesuai QR code QMOS</p>
                             </div>
                         </div>
 
@@ -404,7 +410,7 @@ export default function PrintBarcodes({ machines = [] }) {
                                 <input
                                     value={query}
                                     onChange={(e) => setQuery(e.target.value)}
-                                    placeholder="Cari nama alat, divisi, asset, atau no mesin..."
+                                    placeholder="Cari nama alat, divisi, asset, tipe, atau no mesin..."
                                     className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-10 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                                 />
                                 {query && (
@@ -510,7 +516,7 @@ export default function PrintBarcodes({ machines = [] }) {
                                             {namaAlat(m)}
                                         </span>
 
-                                        <h2 className="mb-4 mt-2 font-mono text-lg font-extrabold tracking-tight text-slate-900">
+                                        <h2 className="mb-4 mt-2 break-all font-mono text-base font-extrabold tracking-tight text-slate-900">
                                             {noKontrol(m)}
                                         </h2>
 
@@ -536,6 +542,7 @@ export default function PrintBarcodes({ machines = [] }) {
                                         {/* INFO MESIN */}
                                         <div className="mt-3.5 w-full divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/70">
                                             <InfoRow label="Nama Alat" value={namaAlat(m)} />
+                                            {tipeMesinOf(m) && <InfoRow label="Tipe" value={tipeMesinOf(m)} mono />}
                                             <InfoRow label="Divisi" value={divisiOf(m)} />
                                             <InfoRow label="No. Asset" value={assetOf(m)} />
                                             <InfoRow label="No. Mesin" value={noKontrol(m)} mono />
@@ -590,16 +597,17 @@ export default function PrintBarcodes({ machines = [] }) {
                             </div>
 
                             <div style={{ width: `${QR_MM}mm`, height: `${QR_MM}mm` }}>
-                                <StyledQr value={String(m.barcode)} />
+                                <StyledQr value={qrValue(m)} />
                             </div>
 
-                            {/* Merk + No. Kontrol */}
+                            {/* Divisi · Asset + No. Mesin */}
                             <div className="w-full text-center leading-none">
                                 <div
                                     className="w-full truncate font-semibold"
                                     style={{ fontSize: '5.5pt', color: NAVY }}
                                 >
                                     {divisiOf(m)} · Asset {assetOf(m)}
+                                    {tipeMesinOf(m) ? ` · ${tipeMesinOf(m)}` : ''}
                                 </div>
                                 <div
                                     className="mt-[0.8mm] w-full truncate font-mono font-bold"
@@ -635,7 +643,7 @@ export default function PrintBarcodes({ machines = [] }) {
                                     <X className="h-4 w-4" />
                                 </button>
                                 <p className="relative text-xs font-semibold text-blue-200">{namaAlat(preview)}</p>
-                                <h3 className="relative mt-1 font-mono text-2xl font-extrabold tracking-tight">{noKontrol(preview)}</h3>
+                                <h3 className="relative mt-1 break-all pr-10 font-mono text-xl font-extrabold tracking-tight">{noKontrol(preview)}</h3>
                             </div>
 
                             <div className="-mt-11 px-6 pb-6">
@@ -653,13 +661,14 @@ export default function PrintBarcodes({ machines = [] }) {
                                 {/* INFO MESIN */}
                                 <div className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/70">
                                     <InfoRow label="Nama Alat" value={namaAlat(preview)} />
+                                    {tipeMesinOf(preview) && <InfoRow label="Tipe" value={tipeMesinOf(preview)} mono />}
                                     <InfoRow label="Divisi" value={divisiOf(preview)} />
                                     <InfoRow label="No. Asset" value={assetOf(preview)} />
                                     <InfoRow label="No. Mesin" value={noKontrol(preview)} mono />
                                 </div>
 
                                 <p className="mt-2 break-all rounded-xl bg-slate-50 px-3 py-2 text-center font-mono text-[11px] text-slate-500">
-                                    {preview.barcode}
+                                    {qrValue(preview)}
                                 </p>
 
                                 <div className="mt-5 grid grid-cols-3 gap-2">

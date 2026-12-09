@@ -265,7 +265,8 @@ export default function MachineUnitsModal({ typeId, onClose, zonaOptions = [], c
                             {/* INFO */}
                             <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-100 bg-slate-100/60 p-3 md:grid-cols-4">
                                 <Info label="Nama Alat" value={type.nama_alat} />
-                                <Info label="Divisi" value={type.divisi} />
+                                <Info label="Divisi" value={type.divisi ? `${type.divisi}${type.divisi_kode ? ` (${type.divisi_kode})` : ''}` : ''} />
+                                <Info label="Tipe Mesin" value={type.tipe_mesin} />
                                 <Info label="Kategori" value={type.kategori} />
                                 <Info label="No. Asset" value={type.no_asset} />
                                 <Info label="Plant" value={type.plant} />
@@ -408,7 +409,10 @@ export default function MachineUnitsModal({ typeId, onClose, zonaOptions = [], c
                                                 >
                                                     {on && <Icon type="check" className="idx-check h-3.5 w-3.5" />}
                                                 </span>
-                                                <span className="min-w-0 flex-1 truncate" title={m.no_kontrol}>{m.no_kontrol}</span>
+                                                <span className="min-w-0 flex-1 truncate"
+                                                    title={`${m.no_kontrol}${m.placement_status ? ' · ' + m.placement_status : ''}${m.is_active === false ? ' · NONAKTIF' : ''}`}>
+                                                    {m.no_kontrol}
+                                                </span>
                                                 <span
                                                     className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                                                         m.zona ? 'bg-violet-100 text-violet-700' : 'bg-amber-50 text-amber-600'
