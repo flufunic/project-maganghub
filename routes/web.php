@@ -664,12 +664,13 @@ Route::middleware(['auth', 'role:admin,pimpinan'])->group(function () {
         Route::get('/type/{type}/units', [MachineController::class, 'units'])
             ->whereNumber('type')->name('units');
 
+        // Data label untuk cetak langsung dari halaman daftar (tanpa tab baru)
+        Route::post('/labels', [MachineController::class, 'labels'])->name('labels');
+
         // Set zona dan sinkron QMOS: hanya admin
         Route::middleware('role:admin')->group(function () {
             Route::post('/zona', [MachineController::class, 'setZona'])->name('zona');
-
             Route::post('/qmos-sync', [MachineController::class, 'syncQmos'])->name('qmos.sync');
-            Route::post('/qmos-import', [MachineController::class, 'importCsv'])->name('qmos.import');
         });
     });
 });

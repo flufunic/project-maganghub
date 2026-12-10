@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import QRCode from 'qrcode';
+import { QmosQr, PrintLabels, qrValueOf } from '@/Components/QrLabel';
 
 const ICONS = {
     close: { sw: 2, paths: ['M6 6l12 12M18 6L6 18'] },
@@ -46,26 +46,13 @@ const selectCls =
     'h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10';
 
 export default function MachineDetailModal({ unit, zonaOptions = [], canEdit = false, onClose, onChanged }) {
-    const [qr, setQr] = useState('');
     const [zona, setZona] = useState(unit.zona ?? '');
     const [zonaNow, setZonaNow] = useState(unit.zona ?? null);
     const [saving, setSaving] = useState(false);
     const [pesan, setPesan] = useState(null);
+    const [printItems, setPrintItems] = useState([]);
 
-    const kode = String(unit.barcode || unit.no_kontrol || '');
-
-    useEffect(() => {
-        let batal = false;
-        QRCode.toDataURL(kode || ' ', {
-            errorCorrectionLevel: 'H',
-            margin: 1,
-            width: 480,
-            color: { dark: '#0a1a4d', light: '#ffffff' },
-        }).then((u) => !batal && setQr(u));
-        return () => {
-            batal = true;
-        };
-    }, [kode]);
+    const kode = qrValueOf(unit);
 
     useEffect(() => {
         const onKey = (e) => e.key === 'Escape' && onClose();
@@ -97,12 +84,6 @@ export default function MachineDetailModal({ unit, zonaOptions = [], canEdit = f
         }
     };
 
-    const cetak = () => {
-        const p = new URLSearchParams();
-        p.append('ids[]', unit.id);
-        window.open(`/machines/print-barcodes?${p.toString()}`, '_blank');
-    };
-
     const label = `${unit.no_kontrol}${unit.nama_mesin ? ` - ${unit.nama_mesin}` : ''}`;
 
     return (
@@ -117,6 +98,9 @@ export default function MachineDetailModal({ unit, zonaOptions = [], canEdit = f
                 .dm-pop { animation: dmPop .4s cubic-bezier(.22,1,.36,1) both; }
                 @media (prefers-reduced-motion: reduce) { .idx-fade, .dm-pop { animation: none !important; } }
             `}</style>
+
+            {/* dialog print langsung, tanpa tab baru */}
+            <PrintLabels items={printItems} onDone={() => setPrintItems([])} />
 
             <div className="dm-pop flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl shadow-slate-950/30">
                 {/* HEADER */}
@@ -200,7 +184,7 @@ export default function MachineDetailModal({ unit, zonaOptions = [], canEdit = f
                     <div className="h-fit rounded-2xl border border-slate-100 bg-white p-4 text-center shadow-sm">
                         <p className="text-sm font-bold text-slate-800">QR Mesin</p>
                         <div className="mx-auto mt-3 aspect-square w-full max-w-[220px] overflow-hidden rounded-xl bg-white ring-1 ring-slate-100">
-                            {qr && <img src={qr} alt={`QR ${unit.no_kontrol}`} className="h-full w-full object-contain" />}
+                            <QmosQr value={kode} />
                         </div>
                         <p className="mt-3 break-all rounded-lg bg-slate-50 px-2 py-1.5 font-mono text-[11px] text-slate-500">{kode}</p>
                         <p className="mt-2 text-[11px] text-slate-400">Isi QR sama dengan QR di QMOS.</p>
@@ -218,7 +202,7 @@ export default function MachineDetailModal({ unit, zonaOptions = [], canEdit = f
                     </button>
                     <button
                         type="button"
-                        onClick={cetak}
+                        onClick={() => setPrintItems([unit])}
                         className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
                     >
                         <Icon type="print" className="h-4 w-4" />

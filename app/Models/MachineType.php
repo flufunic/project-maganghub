@@ -21,6 +21,12 @@ class MachineType extends Model
         'qmos_synced_at' => 'datetime',
     ];
 
+    /** Kode asset sementara "NA-..." tidak ditampilkan */
+    public function getNoAssetAttribute($value)
+    {
+        return str_starts_with((string) $value, 'NA-') ? null : $value;
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(MachineCategory::class, 'machine_category_id');

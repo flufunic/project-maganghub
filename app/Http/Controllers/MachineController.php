@@ -27,6 +27,8 @@ class MachineController extends Controller
 {
     private const FILTERS = ['divisi', 'kategori', 'zona', 'status', 'search'];
 
+    private const WITH_TYPE = ['type:id,plant,no_asset,nama_alat,divisi,divisi_kode,machine_category_id', 'type.category:id,nama'];
+
     /* ---------------------------------------------------------------
      | QUERY UNIT (1 baris = 1 unit mesin, seperti QMOS)
      --------------------------------------------------------------- */
@@ -67,8 +69,6 @@ class MachineController extends Controller
             ->orderBy('machines.no_kontrol');
     }
 
-    private const WITH_TYPE = ['type:id,plant,no_asset,nama_alat,divisi,divisi_kode,machine_category_id', 'type.category:id,nama'];
-
     private function unitRow(Machine $m): array
     {
         $t = $m->type;
@@ -103,30 +103,43 @@ class MachineController extends Controller
         $filters = $request->only(self::FILTERS);
         $base    = $this->unitQuery($filters);
 
-        $stats = [
-            'jenis'      => (clone $base)->distinct()->count('machines.machine_type_id'),
-            'tanpa_zona' => (clone $base)->whereNull('machines.zona')->count(),
-            'nonaktif'   => (clone $base)->where('machines.is_active', false)->count(),
-        ];
-
-        $units = $this->orderUnits($base)
-            ->with(self::WITH_TYPE)
-            ->paginate(25)
-            ->withQueryString();
-
-        $units->getCollection()->transform(fn ($m) => $this->unitRow($m));
-
         return Inertia::render('Machines/Index', [
-            'units'       => $units,
-            'filters'     => $filters,
-            'stats'       => $stats,
-            'zonaOptions' => collect(config('mtc.zona_divisi', []))
+            'filters' => $filters,
+
+            'stats' => fn () => [
+                'jenis'      => (clone $base)->distinct()->count('machines.machine_type_id'),
+                'tanpa_zona' => (clone $base)->whereNull('machines.zona')->count(),
+                'nonaktif'   => (clone $base)->where('machines.is_active', false)->count(),
+            ],
+
+            'units' => function () use ($base) {
+                $units = $this->orderUnits(clone $base)
+                    ->with(self::WITH_TYPE)
+                    ->paginate(25)
+                    ->withQueryString();
+
+                $units->getCollection()->transform(fn ($m) => $this->unitRow($m));
+
+                return $units;
+            },
+
+            // hanya dihitung saat halaman dibuka pertama kali
+            'zonaOptions' => fn () => collect(config('mtc.zona_divisi', []))
                 ->map(fn ($nama, $kode) => ['kode' => (string) $kode, 'label' => "Zona {$kode} - {$nama}"])
                 ->values(),
-            'options'     => [
+
+            'options' => fn () => [
                 'divisi'   => MachineType::whereNotNull('divisi')->distinct()->orderBy('divisi')->pluck('divisi'),
                 'kategori' => MachineCategory::orderBy('nama')->pluck('nama'),
             ],
+
+            'divisiCounts' => fn () => Machine::query()
+                ->join('machine_types as mt', 'mt.id', '=', 'machines.machine_type_id')
+                ->whereNull('mt.deleted_at')
+                ->whereNotNull('mt.divisi')
+                ->selectRaw('mt.divisi as divisi, COUNT(*) as total')
+                ->groupBy('mt.divisi')
+                ->pluck('total', 'divisi'),
         ]);
     }
 
@@ -148,20 +161,21 @@ class MachineController extends Controller
     }
 
     /* ---------------------------------------------------------------
-     | SINKRONISASI QMOS
+     | SINKRONISASI QMOS (tambah, update, dan hapus)
      --------------------------------------------------------------- */
-    private function ringkasan(array $r): string
-    {
-        return "Sinkron QMOS selesai: {$r['units_new']} unit baru, {$r['units_updated']} unit diperbarui, {$r['types_new']} jenis baru.";
-    }
-
     public function syncQmos(Request $request)
     {
         abort_unless($request->user()?->role === 'admin', 403);
         @set_time_limit(300);
 
         try {
-            $result = QmosSync::run(QmosClient::fetch());
+            $rows = QmosClient::fetch();
+
+            // hapus hanya kalau data dari API lengkap
+            $lengkap = count($rows) > 0
+                && (QmosClient::$lastTotal === null || count($rows) >= QmosClient::$lastTotal);
+
+            $result = QmosSync::run($rows, prune: $lengkap);
         } catch (Throwable $e) {
             report($e);
 
@@ -171,35 +185,7 @@ class MachineController extends Controller
         }
 
         return back()
-            ->with('success', $this->ringkasan($result))
-            ->with('import_result', $result);
-    }
-
-    public function importCsv(Request $request)
-    {
-        abort_unless($request->user()?->role === 'admin', 403);
-        @set_time_limit(300);
-
-        $request->validate(['file' => ['required', 'file', 'max:10240']]);
-
-        $file = $request->file('file');
-
-        if (!in_array(strtolower($file->getClientOriginalExtension()), ['csv', 'txt'], true)) {
-            throw ValidationException::withMessages(['file' => 'File harus berformat .csv']);
-        }
-
-        try {
-            $result = QmosSync::run(QmosSync::readCsv($file->getRealPath()));
-        } catch (Throwable $e) {
-            report($e);
-
-            throw ValidationException::withMessages([
-                'file' => 'Import CSV gagal: ' . $e->getMessage(),
-            ]);
-        }
-
-        return back()
-            ->with('success', $this->ringkasan($result))
+            ->with('success', "Sinkron QMOS selesai: {$result['units_new']} unit baru, {$result['units_updated']} diperbarui, {$result['pruned']} dihapus.")
             ->with('import_result', $result);
     }
 
@@ -318,7 +304,6 @@ class MachineController extends Controller
         $s->setShowGridlines(false);
         $s->getSheetView()->setZoomScale(100);
 
-        // A No | B Nomor Mesin | C Nama Mesin | D Tipe | E No. Aset | F Urutan Aset | G Plant | H Divisi | I Kategori | J Zona | K Status
         $heads  = ['No', 'Nomor Mesin', 'Nama Mesin', 'Tipe', 'No. Aset', 'Urutan Aset', 'Plant', 'Divisi', 'Kategori', 'Zona', 'Status'];
         $widths = [6, 28, 34, 12, 10, 11, 8, 18, 12, 10, 11];
         $last   = Coordinate::stringFromColumnIndex(count($heads)); // K
@@ -332,12 +317,7 @@ class MachineController extends Controller
             ->map(fn ($v, $k) => ucwords(str_replace('_', ' ', $k)) . ': ' . $v)
             ->implode('  |  ');
 
-        $this->xlBanner(
-            $s,
-            'DAFTAR INVENTARIS MESIN',
-            'Sumber data: QMOS  ·  Diexport ' . now()->translatedFormat('d F Y'),
-            $last
-        );
+        $this->xlBanner($s, 'DAFTAR INVENTARIS MESIN', 'Sumber data: QMOS  ·  Diexport ' . now()->translatedFormat('d F Y'), $last);
 
         $jenis    = $units->pluck('type.no_asset')->filter()->unique()->count();
         $kategori = $units->pluck('type.category.nama')->filter()->unique()->count();
@@ -392,7 +372,7 @@ class MachineController extends Controller
                 $t?->plant,
                 $t?->divisi,
                 $t?->category?->nama,
-                $m->zona ? "Zona {$m->zona}" : '-',
+                $m->zona ?: '-',
                 $aktif ? 'Aktif' : 'Nonaktif',
             ], null, "A{$r}");
 
@@ -473,6 +453,27 @@ class MachineController extends Controller
         return Inertia::render('Machines/PrintBarcodes', ['machines' => $machines]);
     }
 
+        /**
+     * Data label untuk cetak langsung dari halaman daftar (tanpa tab baru).
+     * Dipakai "Cetak QR terpilih" supaya bisa lintas halaman pagination.
+     */
+    public function labels(Request $request)
+    {
+        $data = $request->validate([
+            'ids'   => 'required|array|min:1',
+            'ids.*' => 'integer',
+        ]);
+
+        $units = $this->orderUnits($this->unitQuery([]))
+            ->whereIn('machines.id', $data['ids'])
+            ->with(self::WITH_TYPE)
+            ->get()
+            ->map(fn ($m) => $this->unitRow($m))
+            ->values();
+
+        return response()->json($units);
+    }
+
     /**
      * Set zona banyak unit:
      *  - ids          : unit terpilih
@@ -491,30 +492,34 @@ class MachineController extends Controller
             'ids.*'       => 'integer',
             'semua_hasil' => 'nullable|boolean',
             'filter'      => 'nullable|array',
+            'divisi'      => 'nullable|string|max:100',
         ]);
 
         abort_if(
-            empty($data['type_id']) && empty($data['ids']) && empty($data['semua_hasil']),
+            empty($data['type_id']) && empty($data['ids']) && empty($data['semua_hasil']) && empty($data['divisi']),
             422,
             'Tidak ada unit yang dipilih.'
         );
 
         $q = Machine::query();
 
-        if (!empty($data['semua_hasil'])) {
+        if (!empty($data['divisi'])) {
+            // semua unit dalam satu divisi (tanpa terpengaruh filter di layar)
+            $q->whereIn('id', $this->unitQuery(['divisi' => $data['divisi']])->pluck('machines.id'));
+        } elseif (!empty($data['semua_hasil'])) {
             $q->whereIn('id', $this->unitQuery($data['filter'] ?? [])->pluck('machines.id'));
         } else {
             $q->when(!empty($data['type_id']), fn ($x) => $x->where('machine_type_id', $data['type_id']))
-              ->when(!empty($data['ids']), fn ($x) => $x->whereIn('id', $data['ids']));
+            ->when(!empty($data['ids']), fn ($x) => $x->whereIn('id', $data['ids']));
         }
 
-        $n = $q->update(['zona' => $data['zona'] ?: null]);
+        $n = $q->update(['zona' => ($data['zona'] ?? null) ?: null]);
 
         if ($request->expectsJson()) {
             return response()->json(['updated' => $n]);
         }
 
-        return back()->with('success', "{$n} unit diset ke " . ($data['zona'] ? "Zona {$data['zona']}" : 'tanpa zona') . '.');
+        return back()->with('success', "{$n} unit diset ke " . (!empty($data['zona']) ? "Zona {$data['zona']}" : 'tanpa zona') . '.');
     }
 
     public function printAll(Request $request)
