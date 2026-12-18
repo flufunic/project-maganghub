@@ -62,7 +62,9 @@ class MtcAnalisaController extends Controller
             'rrf' => [
                 'id'              => $rrf->id,
                 'rrf_no'          => $rrf->rrf_no,
-                'tanggal'         => $mulai?->format('d/m/Y H:i'),
+                'tanggal'         => $mulai?->format('d/m/Y'),
+                'bulan'           => $mulai ? mb_strtoupper($mulai->copy()->locale('id')->translatedFormat('F Y')) : null,
+                'minggu'          => $mulai ? (int) ceil($mulai->day / 7) : null,
                 'mesin'           => $repair?->machine,
                 'mesin_no'        => $repair?->machine_no,
                 'lokasi'          => $repair?->location,

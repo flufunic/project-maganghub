@@ -95,6 +95,7 @@ class MtcWeeklyController extends Controller
             'lantai'        => ['required', 'integer', 'between:1,2'],
             'minggu'        => ['required', 'integer', 'between:0,5'],
             'cost_overtime' => ['nullable', 'integer', 'min:0', 'max:1000000000000'],
+            'cost_spare'    => ['nullable', 'integer', 'min:0', 'max:1000000000000'],
             'data'          => ['nullable', 'array'],
 
             'data.preventive'      => ['nullable', 'string', 'max:500'],
@@ -124,11 +125,17 @@ class MtcWeeklyController extends Controller
         $data   = $v['data'] ?? [];
         $cost   = $v['cost_overtime'] ?? null;
 
+        // has(): kolom kosong dikirim sebagai null artinya "hapus isian manual" (balik ke otomatis).
+        // Kalau kuncinya tidak dikirim sama sekali (mis. simpan catatan bulanan), jangan diubah.
+        $kirimSpare = $request->has('cost_spare');
+        $spare      = $v['cost_spare'] ?? null;
+
         if ($peran === 'pimpinan') {
             abort_unless($minggu === 0, 403);
 
-            $data = Arr::only($data, ['advice']);
-            $cost = null;
+            $data       = Arr::only($data, ['advice']);
+            $cost       = null;
+            $kirimSpare = false;
         }
 
         $note = MtcWeeklyNote::firstOrNew([
@@ -143,6 +150,10 @@ class MtcWeeklyController extends Controller
 
         if ($cost !== null) {
             $note->cost_overtime = $cost;
+        }
+
+        if ($kirimSpare) {
+            $note->cost_spare = $spare;
         }
 
         $note->save();

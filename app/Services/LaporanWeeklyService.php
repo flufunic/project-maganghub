@@ -2,20 +2,19 @@
 
 namespace App\Services;
 
+use App\Models\Machine;
 use App\Models\MtcWeeklyNote;
 use App\Models\MtcWeeklySetting;
 use App\Models\RrfAnalysis;
 use App\Models\RrfKlasifikasi;
-use App\Models\ScheduleZona;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * Weekly Report Maintenance (pengganti Excel "WEEKLY REPORT EFFISIENSI LANTAI").
- * Sumber data = RRF terverifikasi lewat LaporanMesinService::ambil(), jadi angkanya SELALU sama
- * dengan Laporan Problem Mesin. Lantai dan zona (1..5, Zona 3 & 4 terpisah) diatur di config/mtc.php.
+ * Weekly Report Maintenance. Sumber data = RRF terverifikasi lewat LaporanMesinService.
+ * Kelompok zona (1,2,5 dan 3,4) diatur di config/mtc.php ('lantai'), tampil sebagai "Zona ...".
  *
- * Rumus mengikuti Excel (sheet "Data base" dan "data Resume"):
+ * Rumus (mengikuti Excel):
  *  mesin total = jumlah mesin x hari kerja | waktu efektif = waktu normal - downtime
  *  eff mesin = (mesin total - mesin problem) / mesin total
  *  eff waktu = waktu efektif total / (waktu normal x mesin total) | MTTR = downtime / frekuensi
@@ -35,11 +34,33 @@ class LaporanWeeklyService
         'tidak_jelas'    => 'Tidak jelas',
     ];
 
+    /** Zona Sewing: jumlah mesinnya tidak diambil dari Daftar Mesin (pakai Pengaturan weekly / config lantai). */
+    private const ZONA_SEWING = ['3', '4'];
+
+    /** @var array<string, MtcWeeklySetting> */
+    private array $memoSetting = [];
+
+    /** @var array<string, int>|null jumlah mesin per zona (selain Sewing), di-memo per request */
+    private ?array $memoMesinZona = null;
+
+    /** @var array<int, Collection> setting satu tahun, kunci "lantai-bulan" */
+    private array $settingTahun = [];
+
+    /** Setting per kelompok, terbaru dulu. */
+    private ?Collection $acuanSemua = null;
+
+    /** @var array<string, string> */
+    private array $memoLabelZona = [];
+
     public function __construct(private LaporanMesinService $dasar)
     {
     }
 
-    /** Daftar lantai dari config/mtc.php. */
+    public function dasar(): LaporanMesinService
+    {
+        return $this->dasar;
+    }
+
     public static function lantaiList(): array
     {
         return config('mtc.lantai', []);
@@ -51,22 +72,45 @@ class LaporanWeeklyService
 
     public function setting(int $tahun, int $bulan, int $lantai = 1): MtcWeeklySetting
     {
-        $ada = MtcWeeklySetting::where('tahun', $tahun)->where('bulan', $bulan)->where('lantai', $lantai)->first();
+        $kunci = "{$tahun}-{$bulan}-{$lantai}";
 
-        if ($ada) {
-            return $ada;
+        if (isset($this->memoSetting[$kunci])) {
+            return $this->memoSetting[$kunci];
         }
 
-        $def   = self::lantaiList()[$lantai];
-        $acuan = MtcWeeklySetting::where('lantai', $lantai)->orderByDesc('tahun')->orderByDesc('bulan')->first();
+        $this->settingTahun[$tahun] ??= MtcWeeklySetting::where('tahun', $tahun)->get()
+            ->keyBy(fn ($r) => $r->lantai . '-' . $r->bulan);
 
-        return new MtcWeeklySetting([
+        $ada   = $this->settingTahun[$tahun]->get($lantai . '-' . $bulan);
+        $def   = self::lantaiList()[$lantai];
+        $acuan = $this->acuan($lantai);
+
+        // jumlah mesin: Daftar Mesin / config mesin_zona (selain Sewing) lebih dulu, lalu Pengaturan, lalu config lantai
+        $mesinGrup = $this->mesinGrup($lantai);
+        $mesinDef  = $mesinGrup ?? $acuan?->jumlah_mesin ?? $def['mesin'];
+        $normalDef = $acuan?->waktu_normal ?? $def['normal'];
+
+        if ($ada) {
+            // Baris tersimpan tapi jumlah mesin / waktu normal kosong atau 0 membuat eff_waktu null
+            // (pembagi 0). Isi dari acuan hanya di memori, database tidak diubah.
+            if ((float) $ada->waktu_normal <= 0) {
+                $ada->waktu_normal = $normalDef;
+            }
+
+            if ($mesinGrup !== null || (int) $ada->jumlah_mesin <= 0) {
+                $ada->jumlah_mesin = $mesinDef;
+            }
+
+            return $this->memoSetting[$kunci] = $ada;
+        }
+
+        return $this->memoSetting[$kunci] = new MtcWeeklySetting([
             'tahun'            => $tahun,
             'bulan'            => $bulan,
             'lantai'           => $lantai,
             'plant'            => $acuan?->plant ?? config('mtc.plant', 'Plant') . ' ' . $def['label'],
-            'jumlah_mesin'     => $acuan?->jumlah_mesin ?? $def['mesin'],
-            'waktu_normal'     => $acuan?->waktu_normal ?? $def['normal'],
+            'jumlah_mesin'     => $mesinDef,
+            'waktu_normal'     => $normalDef,
             'target_eff_mesin' => $acuan?->target_eff_mesin ?? 99,
             'target_eff_waktu' => $acuan?->target_eff_waktu ?? 98,
             'target_mttr'      => $acuan?->target_mttr ?? 20,
@@ -74,7 +118,16 @@ class LaporanWeeklyService
         ]);
     }
 
-    /** Tanggal (angka) yang bukan hari kerja. Default: semua hari Minggu. */
+    /** Pengaturan terbaru yang valid (mesin dan waktu normal terisi) milik satu kelompok. */
+    private function acuan(int $lantai): ?MtcWeeklySetting
+    {
+        $this->acuanSemua ??= MtcWeeklySetting::orderByDesc('tahun')->orderByDesc('bulan')->get()->groupBy('lantai');
+
+        return $this->acuanSemua->get($lantai)
+            ?->first(fn ($r) => (float) $r->waktu_normal > 0 && (int) $r->jumlah_mesin > 0);
+    }
+
+    /** Tanggal (angka) yang bukan hari kerja. Default: semua hari Sabtu dan Minggu. */
     public function hariLibur(MtcWeeklySetting $s): array
     {
         if (is_array($s->hari_libur)) {
@@ -85,12 +138,31 @@ class LaporanWeeklyService
         $out = [];
 
         for ($d = 1; $d <= $n; $d++) {
-            if (Carbon::create($s->tahun, $s->bulan, $d)->isSunday()) {
+            // 0 = Minggu, 6 = Sabtu
+            if (in_array(Carbon::create($s->tahun, $s->bulan, $d)->dayOfWeek, [0, 6], true)) {
                 $out[] = $d;
             }
         }
 
         return $out;
+    }
+
+    /* ================================================================
+     | NAMA KELOMPOK ZONA
+     ================================================================ */
+
+    /**
+     * label   = "Zona 1, 2, 5"
+     * rincian = "Zona 1 Headrest · Zona 2 Saidan · Zona 5 Utility"
+     */
+    public function namaGrup(int $lantai): array
+    {
+        $zona = array_map('strval', self::lantaiList()[$lantai]['zona'] ?? []);
+
+        return [
+            'label'   => 'Zona ' . implode(', ', $zona),
+            'rincian' => collect($zona)->map(fn ($z) => 'Zona ' . $z . ' ' . $this->labelZona($z))->implode(' · '),
+        ];
     }
 
     /* ================================================================
@@ -106,9 +178,8 @@ class LaporanWeeklyService
         $hariBulan   = $awal->daysInMonth;
         $libur       = $this->hariLibur($s);
 
-        $semua = $this->dasar->ambil($awal->copy()->utc(), $awal->copy()->endOfMonth()->utc());
+        $semua = $this->dasar->ambilBulan($tahun, $bulan);
 
-        // RRF yang zonanya belum terbaca / tidak ada di lantai mana pun
         $zonaDikenal = array_map('strval', array_merge(...array_column($semuaLantai, 'zona')));
         $tanpaZona   = $semua->filter(fn ($b) => !in_array($b['zona'], $zonaDikenal, true))->count();
 
@@ -124,6 +195,7 @@ class LaporanWeeklyService
         $acc     = 0;
         $hkBulan = 0;
         $otBulan = 0;
+        $spareBulan = 0;
 
         for ($w = 1; $w <= 5; $w++) {
             $d1 = ($w - 1) * 7 + 1;
@@ -136,10 +208,20 @@ class LaporanWeeklyService
             $hk = count(array_filter(range($d1, $d2), fn ($d) => !in_array($d, $libur, true)));
             $g  = $baris->where('minggu', $w)->values();
             $m  = $this->hitung($g, $hk, $s, $klas);
+            if ($g->isEmpty() && Carbon::create($tahun, $bulan, $d1, 0, 0, 0, self::TZ)->isFuture()) {
+                $m['eff_mesin'] = $m['eff_waktu'] = $m['mtbf'] = null;
+            }
 
             $note     = $notes->get($w);
             $overtime = (int) ($note?->cost_overtime ?? 0);
-            $acc     += $m['cost_spare'] + $overtime;
+
+            // Isian manual (seperti Excel) dipakai kalau ada; kalau kosong, hitung dari harga part di RRF
+            if ($note?->cost_spare !== null) {
+                $m['cost_spare'] = (int) $note->cost_spare;
+            }
+
+            $acc        += $m['cost_spare'] + $overtime;
+            $spareBulan += $m['cost_spare'];
 
             $hkBulan += $hk;
             $otBulan += $overtime;
@@ -149,12 +231,14 @@ class LaporanWeeklyService
                 'dari'          => $d1,
                 'sampai'        => $d2,
                 'cost_overtime' => $overtime,
+                'cost_spare_manual' => $note?->cost_spare,
                 'cost_acc'      => $acc,
                 'mesin_banyak'  => $this->mesinBanyakProblem($g),
                 'terlama'       => $this->kejadianTerlama($g, $analisa),
                 'sparepart_top' => $this->sparepartTop($g),
-                'zona_menit'    => $this->perZona($g, $zonaLantai, 'menit'),
                 'zona_frek'     => $this->perZona($g, $zonaLantai, 'frekuensi'),
+                'zona_mttr'     => $this->mttrZona($g, $zonaLantai),
+                'zona_menit'    => $this->perZona($g, $zonaLantai, 'menit'),
                 'catatan'       => $note?->data ?? [],
             ];
         }
@@ -164,7 +248,18 @@ class LaporanWeeklyService
             'cost_acc'      => $acc,
             'zona_menit'    => $this->perZona($baris, $zonaLantai, 'menit'),
             'zona_frek'     => $this->perZona($baris, $zonaLantai, 'frekuensi'),
+            'zona_mttr'     => $this->mttrZona($baris, $zonaLantai),
         ];
+        
+        $mb['cost_spare'] = $spareBulan;
+
+        if ($semua->isEmpty()) {
+            $mb['mtbf'] = null;
+            foreach ($minggu as &$w) {
+                $w['mtbf'] = null;
+            }
+            unset($w);
+        }
 
         $hariKalender = [];
         for ($d = 1; $d <= $hariBulan; $d++) {
@@ -175,16 +270,20 @@ class LaporanWeeklyService
             ];
         }
 
-        $divisi = LaporanMesinService::zonaDivisi();
+        $nama = $this->namaGrup($lantai);
 
         return [
             'periode' => ['tahun' => $tahun, 'bulan' => $bulan, 'hari' => $hariBulan, 'lantai' => $lantai],
             'lantai'  => [
                 'kode'       => $lantai,
-                'label'      => $semuaLantai[$lantai]['label'],
-                'zona'       => collect($zonaLantai)->map(fn ($z) => 'Zona ' . $z . ' (' . ($divisi[$z] ?? $z) . ')')->implode(', '),
+                'label'      => $nama['label'],
+                'rincian'    => $nama['rincian'],
+                'zona'       => $nama['rincian'],
                 'tanpa_zona' => $tanpaZona,
-                'zona_list'  => collect($zonaLantai)->map(fn ($z) => ['kode' => $z, 'divisi' => $this->labelZona($z)])->values()->all(),
+                'zona_list'  => collect($zonaLantai)->map(fn ($z) => [
+                    'kode'   => $z,
+                    'divisi' => 'Zona ' . $z . ' ' . $this->labelZona($z),
+                ])->values()->all(),
             ],
             'setting' => [
                 'plant'            => $s->plant,
@@ -195,6 +294,7 @@ class LaporanWeeklyService
                 'target_mttr'      => $s->target_mttr,
                 'tersimpan'        => $s->exists,
                 'mesin_zona'       => $this->mesinDariZona($zonaLantai),
+                'mesin_per_zona'   => array_intersect_key($this->mesinPerZona(), array_flip($zonaLantai)),
             ],
             'hariKalender' => $hariKalender,
             'minggu'       => $minggu,
@@ -215,19 +315,16 @@ class LaporanWeeklyService
     }
 
     /* ================================================================
-     | GRAFIK TAHUNAN WEEKLY (12 bulan, per lantai)
+     | GRAFIK TAHUNAN WEEKLY
      ================================================================ */
 
-    /**
-     * Efisiensi mesin, efisiensi waktu, downtime, frekuensi, MTTR per bulan untuk satu lantai.
-     * Bulan tanpa RRF terverifikasi = null (tidak digambar, bukan 100%).
-     * Target diambil dari Pengaturan weekly tiap bulan.
-     */
+    /** Bulan tanpa RRF terverifikasi = null (tidak digambar). Target dari Pengaturan weekly tiap bulan. */
     public function tahunan(int $tahun, int $lantai, Collection $rrf): array
     {
         $semuaLantai = self::lantaiList();
         $lantai      = isset($semuaLantai[$lantai]) ? $lantai : (int) array_key_first($semuaLantai);
         $zonaLantai  = array_map('strval', $semuaLantai[$lantai]['zona']);
+        $nama        = $this->namaGrup($lantai);
 
         $rows = $rrf
             ->filter(fn ($b) => (int) substr($b['tanggal'], 0, 4) === $tahun && in_array($b['zona'], $zonaLantai, true))
@@ -236,7 +333,8 @@ class LaporanWeeklyService
         $out = [
             'tahun'            => $tahun,
             'lantai'           => $lantai,
-            'label'            => $semuaLantai[$lantai]['label'],
+            'label'            => $nama['label'],
+            'rincian'          => $nama['rincian'],
             'eff_mesin'        => array_fill(0, 12, null),
             'eff_waktu'        => array_fill(0, 12, null),
             'downtime'         => array_fill(0, 12, null),
@@ -276,56 +374,111 @@ class LaporanWeeklyService
         return $out;
     }
 
-    /** MTTR & MTBF 12 bulan (semua lantai + per lantai). MTBF dalam jam. */
+
+    /** MTTR & MTBF 12 bulan (semua dalam MENIT): total semua zona + per kelompok zona. */
     public function mttrMtbfTahunan(int $tahun, Collection $rrf): array
     {
         $semua = self::lantaiList();
         $rows  = $rrf->filter(fn ($b) => (int) substr($b['tanggal'], 0, 4) === $tahun)
             ->groupBy(fn ($b) => (int) substr($b['tanggal'], 5, 2));
 
-        $opT = $dtT = $fqT = $tgT = array_fill(0, 12, 0);
+        $dtT = $fqT = $tgT = $tmT = array_fill(0, 12, 0);
         $lantai = [];
 
         foreach ($semua as $kode => $def) {
             $zonaLantai = array_map('strval', $def['zona']);
-            $mttr = $mtbf = $tgt = array_fill(0, 12, null);
+            $mttr = $mtbf = $tgt = $tgtMtbf = array_fill(0, 12, null);
+            $mttrZona = $mtbfZona = [];
 
             for ($m = 1; $m <= 12; $m++) {
-                $i    = $m - 1;
-                $s    = $this->setting($tahun, $m, (int) $kode);
-                $n    = Carbon::create($tahun, $m, 1)->daysInMonth;
-                $hk   = $n - count($this->hariLibur($s));
-                $g    = ($rows->get($m) ?? collect())->filter(fn ($b) => in_array($b['zona'], $zonaLantai, true));
-                $down = (int) $g->sum('menit');
-                $frek = $g->count();
-                $op   = $s->jumlah_mesin * $hk * $s->waktu_normal;
+                $i     = $m - 1;
+                $s     = $this->setting($tahun, $m, (int) $kode);
+                $hk    = Carbon::create($tahun, $m, 1)->daysInMonth - count($this->hariLibur($s));
+                $g     = ($rows->get($m) ?? collect())->filter(fn ($b) => in_array($b['zona'], $zonaLantai, true));
+                $down  = (int) $g->sum('menit');
+                $frek  = $g->count();
+                $belum = !$rows->has($m);
 
-                $opT[$i] += $op;
+                $targetMtbf = $s->waktu_normal * $hk;   // 920 / 460 x hari kerja
+
                 $dtT[$i] += $down;
                 $fqT[$i] += $frek;
                 $tgT[$i] += (float) $s->target_mttr;
+                $tmT[$i] += $targetMtbf;
 
-                $tgt[$i]  = (float) $s->target_mttr;
-                $mttr[$i] = $frek ? round($down / $frek, 1) : null;
-                $mtbf[$i] = $frek ? round(max(0, $op - $down) / $frek / 60, 1) : null;
+                $tgt[$i]     = (float) $s->target_mttr;
+                $tgtMtbf[$i] = round($targetMtbf, 1);
+                $mttr[$i]    = $frek ? round($down / $frek, 1) : null;
+                $mtbf[$i]    = ($frek === 0 && $belum) ? null : $this->mtbf($targetMtbf, $down, $frek);
+
+                foreach ($zonaLantai as $z) {
+                    $x  = $g->where('zona', $z);
+                    $f  = $x->count();
+                    $dt = (int) $x->sum('menit');
+
+                    $mttrZona[$z][$i] = $f ? round($dt / $f, 1) : null;
+                    $mtbfZona[$z][$i] = ($f === 0 && $belum) ? null : $this->mtbf($targetMtbf, $dt, $f);
+                }
             }
 
-            $lantai[] = ['kode' => (int) $kode, 'label' => $def['label'], 'mttr' => $mttr, 'mtbf' => $mtbf, 'target_mttr' => $tgt];
+            $nama = $this->namaGrup((int) $kode);
+            $info = fn ($z) => ['kode' => $z, 'label' => 'Zona ' . $z . ' ' . $this->labelZona($z)];
+
+            $lantai[] = [
+                'kode'        => (int) $kode,
+                'label'       => $nama['label'],
+                'rincian'     => $nama['rincian'],
+                'mttr'        => $mttr,
+                'mtbf'        => $mtbf,
+                'target_mttr' => $tgt,
+                'target_mtbf' => $tgtMtbf,
+                'mttr_zona'   => array_map(fn ($z) => $info($z) + ['mttr' => $mttrZona[$z]], $zonaLantai),
+                'mtbf_zona'   => array_map(fn ($z) => $info($z) + ['mtbf' => $mtbfZona[$z]], $zonaLantai),
+            ];
         }
 
         $banyak = max(1, count($semua));
-        $total  = ['downtime' => $dtT, 'frekuensi' => $fqT, 'mttr' => [], 'mtbf' => [], 'target_mttr' => []];
+        $total  = ['downtime' => $dtT, 'frekuensi' => $fqT, 'mttr' => [], 'mtbf' => [], 'target_mttr' => [], 'target_mtbf' => []];
 
         for ($i = 0; $i < 12; $i++) {
+            $target = $tmT[$i] / $banyak;
+            $belum = !$rows->has($i + 1);
+
             $total['mttr'][]        = $fqT[$i] ? round($dtT[$i] / $fqT[$i], 1) : null;
-            $total['mtbf'][]        = $fqT[$i] ? round(max(0, $opT[$i] - $dtT[$i]) / $fqT[$i] / 60, 1) : null;
+            $total['mtbf'][]        = ($fqT[$i] === 0 && $belum) ? null : $this->mtbf($target, $dtT[$i], $fqT[$i]);
             $total['target_mttr'][] = round($tgT[$i] / $banyak, 1);
+            $total['target_mtbf'][] = round($target, 1);
         }
 
         return ['total' => $total, 'lantai' => $lantai];
     }
 
-    /** Grafik tahunan efisiensi untuk SEMUA lantai sekaligus (urutan sesuai config/mtc.php). */
+    /** MTBF (menit) semua zona untuk satu bulan, untuk kartu ringkas. */
+    public function mtbfBulan(int $tahun, int $bulan, Collection $rrfBulan): ?float
+    {
+        $n      = Carbon::create($tahun, $bulan, 1)->daysInMonth;
+        $target = 0;
+        $down   = 0;
+        $frek   = 0;
+        $banyak = max(1, count(self::lantaiList()));
+
+        foreach (self::lantaiList() as $kode => $def) {
+            $zonaLantai = array_map('strval', $def['zona']);
+            $s          = $this->setting($tahun, $bulan, (int) $kode);
+            $hk         = $n - count($this->hariLibur($s));
+            $g          = $rrfBulan->filter(fn ($b) => in_array($b['zona'], $zonaLantai, true));
+
+            $target += $s->waktu_normal * $hk;
+            $down   += (int) $g->sum('menit');
+            $frek   += $g->count();
+        }
+
+        if ($frek === 0) {
+            return null;
+        }
+
+        return $this->mtbf($target / $banyak, $down, $frek);
+    }
     public function tahunanSemuaLantai(int $tahun, Collection $rrf): array
     {
         $out = [];
@@ -337,67 +490,49 @@ class LaporanWeeklyService
         return $out;
     }
 
-    /** Efisiensi per minggu (W1..W5) untuk SEMUA lantai pada bulan terpilih. */
+    /** Efisiensi per minggu (W1..W5) semua kelompok zona, disusun dari hasil laporan() yang sudah ada. */
+    public function mingguanDariLaporan(array $laporanList): array
+    {
+        return array_map(fn ($l) => [
+            'kode'             => (int) $l['lantai']['kode'],
+            'label'            => $l['lantai']['label'],
+            'rincian'          => $l['lantai']['rincian'],
+            'target_eff_mesin' => (float) $l['setting']['target_eff_mesin'],
+            'target_eff_waktu' => (float) $l['setting']['target_eff_waktu'],
+            'minggu'           => array_map(fn ($w) => [
+                'minggu'    => $w['minggu'],
+                'eff_mesin' => $w['eff_mesin'],
+                'eff_waktu' => $w['eff_waktu'],
+            ], $l['minggu']),
+        ], array_values($laporanList));
+    }
+
     public function mingguanSemuaLantai(int $tahun, int $bulan): array
     {
-        $out = [];
-
-        foreach (self::lantaiList() as $kode => $def) {
-            $l = $this->laporan($tahun, $bulan, (int) $kode);
-
-            $out[] = [
-                'kode'             => (int) $kode,
-                'label'            => $def['label'],
-                'target_eff_mesin' => (float) $l['setting']['target_eff_mesin'],
-                'target_eff_waktu' => (float) $l['setting']['target_eff_waktu'],
-                'minggu'           => array_map(fn ($w) => [
-                    'minggu'    => $w['minggu'],
-                    'eff_mesin' => $w['eff_mesin'],
-                    'eff_waktu' => $w['eff_waktu'],
-                ], $l['minggu']),
-            ];
-        }
-
-        return $out;
+        return $this->mingguanDariLaporan(
+            array_map(fn ($kode) => $this->laporan($tahun, $bulan, (int) $kode), array_keys(self::lantaiList()))
+        );
     }
 
     /* ================================================================
      | LABEL ZONA
      ================================================================ */
 
-    /**
-     * Label baris zona di Resume. Kalau beberapa zona memakai nama divisi yang sama
-     * (mis. Zona 3 dan 4 = Sewing), daftar line dari menu Zona & Mesin ditambahkan
-     * supaya keduanya bisa dibedakan: "Sewing (D52, D14, D74)".
-     */
     private function labelZona(string $kode): string
     {
-        $divisi = LaporanMesinService::zonaDivisi();
-        $nama   = (string) ($divisi[$kode] ?? $kode);
-        $kembar = count(array_keys($divisi, $nama, true)) > 1;
-
-        if (!$kembar) {
-            return $nama;
-        }
-
-        $line = ScheduleZona::whereRaw('UPPER(TRIM(zona)) = ?', [strtoupper($kode)])
-            ->orderBy('no')->pluck('nama_line')->implode(', ');
-
-        return $nama . ($line !== '' ? " ({$line})" : '');
+        return $this->memoLabelZona[$kode] ??= (string) (LaporanMesinService::zonaDivisi()[$kode] ?? $kode);
     }
 
     /* ================================================================
-     | RUMUS (mengikuti Excel)
+     | RUMUS
      ================================================================ */
 
     private function hitung(Collection $g, int $hk, MtcWeeklySetting $s, Collection $klas): array
     {
         $mesinTotal = $s->jumlah_mesin * $hk;
 
-        // Tiap hari dihitung berapa mesin berbeda yang rusak, lalu dijumlah
-        $mesinProblem = (int) $g->groupBy('hari')->sum(
-            fn ($h) => $h->map(fn ($b) => LaporanMesinService::kunciMesin($b))->unique()->count()
-        );
+        // Total mesin yang terjadi downtime = berapa kali problem terjadi (tiap kejadian dihitung), sama dengan frekuensi
+        $mesinProblem = $g->count();
 
         $downtime = (int) $g->sum('menit');
         $normal   = $s->waktu_normal * $hk;
@@ -406,13 +541,14 @@ class LaporanWeeklyService
         $efTotal  = $mesinOk * $efektif;
         $frek     = $g->count();
 
-        // MTBF (tambahan, tidak ada di Excel)
         $operasi = $mesinTotal * $s->waktu_normal;
-        $uptime  = max(0, $operasi - $downtime);
 
+        // Mengikuti Excel: dihitung per PART rusak (jumlah qty part di RRF), bukan per RRF.
         $spes = [];
         foreach (array_keys(self::KATEGORI) as $k) {
-            $spes[$k] = $g->filter(fn ($b) => $klas->get($b['rrf_id'], 'tidak_jelas') === $k)->count();
+            $spes[$k] = (int) $g
+                ->filter(fn ($b) => $klas->get($b['rrf_id'], 'tidak_jelas') === $k)
+                ->sum(fn ($b) => collect($b['parts'])->sum(fn ($p) => (int) ($p['qty'] ?? 0)));
         }
 
         $costSpare = $g->sum(
@@ -434,18 +570,43 @@ class LaporanWeeklyService
             'avg_mesin_problem'   => $hk > 0 ? round($mesinProblem / $hk, 2) : null,
             'avg_waktu'           => $hk > 0 ? round($efektif / $hk, 1) : null,
             'mttr'                => $frek > 0 ? round($downtime / $frek, 1) : 0,
-            'mtbf'                => $frek > 0 ? round($uptime / $frek, 1) : null,
+            'mtbf'                => $this->mtbf($normal, $downtime, $frek),
+            'target_mtbf'         => round($normal, 1),      // waktu normal x hari kerja
             'spesifikasi'         => $spes,
             'part_rusak'          => array_sum($spes),
             'cost_spare'          => (int) round($costSpare),
         ];
     }
 
+    /** MTBF (menit) per mesin = (waktu normal x hari kerja - downtime) / frekuensi. Tanpa kerusakan = target. */
+    private function mtbf(float $target, float $downtime, int $frek): ?float
+    {
+        if ($target <= 0) {
+            return null;   // hari kerja 0 / waktu normal belum diisi
+        }
+
+        return round(max(0, $target - $downtime) / max(1, $frek), 1);
+    }
+
+    /** MTTR (menit / kejadian) per zona. */
+    private function mttrZona(Collection $g, array $kode): array
+    {
+        $out = [];
+
+        foreach ($kode as $z) {
+            $x = $g->where('zona', $z);
+            $f = $x->count();
+
+            $out[$z] = $f ? round((int) $x->sum('menit') / $f, 1) : null;
+        }
+
+        return $out;
+    }
+
     /* ================================================================
-     | BAGIAN "LAPORAN" (otomatis dari RRF)
+     | BAGIAN "LAPORAN"
      ================================================================ */
 
-    /** Menit / frekuensi per zona (kunci = kode zona). */
     private function perZona(Collection $g, array $kode, string $metrik): array
     {
         $out = [];
@@ -459,12 +620,50 @@ class LaporanWeeklyService
         return $out;
     }
 
-    /** Jumlah mesin menurut menu Zona & Mesin, hanya petunjuk di Pengaturan. */
+    /**
+     * Jumlah mesin per zona, selain Sewing. Sumber: Daftar Mesin (kolom zona); zona yang belum terisi di
+     * Daftar Mesin memakai config('mtc.mesin_zona'), mis. ['1' => 4, '2' => 21, '5' => 8].
+     *
+     * @return array<string, int>
+     */
+    private function mesinPerZona(): array
+    {
+        if ($this->memoMesinZona !== null) {
+            return $this->memoMesinZona;
+        }
+
+        $daftar = Machine::whereNotNull('zona')->pluck('zona')
+            ->map(fn ($z) => LaporanMesinService::normalZona((string) $z))
+            ->countBy()->all();
+
+        $out = [];
+
+        foreach (config('mtc.mesin_zona', []) as $z => $n) {
+            $out[(string) $z] = (int) $n;
+        }
+
+        foreach ($daftar as $z => $n) {
+            if ($n > 0) {
+                $out[(string) $z] = (int) $n;
+            }
+        }
+
+        foreach (self::ZONA_SEWING as $z) {
+            unset($out[$z]);
+        }
+
+        return $this->memoMesinZona = array_filter($out, fn ($n) => $n > 0);
+    }
+
+    /** Total mesin satu kelompok zona dari Daftar Mesin / config, atau null kalau tidak ada (mis. Sewing). */
+    private function mesinGrup(int $lantai): ?int
+    {
+        return $this->mesinDariZona(array_map('strval', self::lantaiList()[$lantai]['zona'] ?? []));
+    }
+
     private function mesinDariZona(array $zonaLantai): ?int
     {
-        $total = ScheduleZona::get(['zona', 'jumlah_mesin'])
-            ->filter(fn ($z) => in_array(LaporanMesinService::normalZona($z->zona), $zonaLantai, true))
-            ->sum('jumlah_mesin');
+        $total = array_sum(array_intersect_key($this->mesinPerZona(), array_flip($zonaLantai)));
 
         return $total > 0 ? (int) $total : null;
     }

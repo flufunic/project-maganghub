@@ -586,7 +586,7 @@ export default function Index({ units, filters = {}, stats = {}, options, zonaOp
 
                             <div className="min-w-0">
                                 <h1 className="truncate text-base font-semibold tracking-tight text-white sm:text-lg">
-                                    Daftar Inventaris Mesin
+                                    Daftar Mesin
                                 </h1>
                                 <p className="truncate text-xs text-blue-200/80">
                                     Data mesin dari QMOS, zona & QR code

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Machine;
 use App\Models\MachineCategory;
 use App\Models\MachineType;
+use App\Services\LaporanMesinService;
 use App\Support\QmosClient;
 use App\Support\QmosSync;
 use Illuminate\Http\Request;
@@ -124,7 +125,7 @@ class MachineController extends Controller
             },
 
             // hanya dihitung saat halaman dibuka pertama kali
-            'zonaOptions' => fn () => collect(config('mtc.zona_divisi', []))
+            'zonaOptions' => fn () => collect(LaporanMesinService::zonaDivisi())
                 ->map(fn ($nama, $kode) => ['kode' => (string) $kode, 'label' => "Zona {$kode} - {$nama}"])
                 ->values(),
 
@@ -486,7 +487,7 @@ class MachineController extends Controller
         abort_unless($request->user()?->role === 'admin', 403);
 
         $data = $request->validate([
-            'zona'        => ['nullable', Rule::in(array_map('strval', array_keys(config('mtc.zona_divisi', []))))],
+            'zona'        => ['nullable', Rule::in(array_map('strval', array_keys(LaporanMesinService::zonaDivisi())))],
             'type_id'     => 'nullable|integer|exists:machine_types,id',
             'ids'         => 'nullable|array',
             'ids.*'       => 'integer',

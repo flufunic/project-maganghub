@@ -831,9 +831,6 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
         Route::get('/history-mesin', [MtcLaporanController::class, 'history'])
             ->name('history');
 
-        Route::get('/target', [MtcTargetController::class, 'index'])
-            ->name('target');
-
         Route::get('/analisa/{rrf}', [MtcAnalisaController::class, 'show'])
             ->whereNumber('rrf')
             ->name('analisa');
@@ -844,10 +841,6 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
         Route::get('/analisa/{rrf}/export', [MtcLaporanExportController::class, 'penanganan'])
             ->whereNumber('rrf')
             ->name('analisa.export');
-
-        // Weekly Report: lihat + catatan (pimpinan hanya bisa isi advice, dibatasi di controller)
-        Route::get('/weekly', [MtcWeeklyController::class, 'index'])
-            ->name('weekly');
 
         Route::post('/weekly/catatan', [MtcWeeklyController::class, 'simpanCatatan'])
             ->name('weekly.catatan');

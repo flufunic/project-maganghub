@@ -7,18 +7,27 @@ use App\Support\RrfNotifier;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class MtcRepairSyncer
 {
+    /** Penanda baris yang berasal dari API QMOS. Baris impor Excel memakai 'excel' dan tidak pernah dihapus. */
+    private const SUMBER_QMOS = 'qmos';
+
     public function __construct(private MtcRepairClient $client)
     {
     }
 
-    /** @return array{total_api:int, baru:int, diperbarui:int, dilewati:int, tidak_ada_di_api:array} */
-    public function jalankan(): array
+    /**
+     * @param bool $izinkanKosong Kalau true, respons API kosong akan menghapus SEMUA data QMOS
+     *                            (data impor Excel tetap aman). Default false supaya error/gangguan
+     *                            API tidak mengosongkan tabel.
+     * @return array{total_api:int, baru:int, diperbarui:int, dilewati:int, dihapus:int, tidak_ada_di_api:array}
+     */
+    public function jalankan(bool $izinkanKosong = false): array
     {
-        $response = $client = $this->client->repairs(fresh: true);
+        $response = $this->client->repairs(fresh: true);
         $data     = $response['data'];
 
         $baru = $diperbarui = $dilewati = 0;
@@ -32,8 +41,7 @@ class MtcRepairSyncer
                     continue;
                 }
 
-                $id          = (int) $item['qmos_repair_id'];
-                $idDariApi[] = $id;
+                $id = (int) $item['qmos_repair_id'];
 
                 $schedule    = $item['req_schedule'] ?? [];
                 $production  = $item['for_production_use'] ?? [];
@@ -41,12 +49,21 @@ class MtcRepairSyncer
 
                 $existing = MtcRepair::where('qmos_repair_id', $id)->first();
 
+                // Jangan menimpa baris impor Excel kalau ID-nya kebetulan bentrok
+                if ($existing && $existing->sumber !== self::SUMBER_QMOS) {
+                    Log::warning('ID QMOS bentrok dengan baris impor Excel, dilewati', ['qmos_repair_id' => $id]);
+                    $dilewati++;
+                    continue;
+                }
+
+                $idDariApi[] = $id;
+
                 // Status lokal jangan tertimpa kalau hasil sudah terkirim ke QMOS
                 $status = ($existing && $existing->callback_status === 'sent')
                     ? $existing->status
                     : ($item['status'] ?? null);
 
-                // rrf_status & callback_* sengaja tidak ditimpa (milik aplikasi ini)
+                // rrf_status, callback_* dan sumber sengaja tidak ditimpa (milik aplikasi ini)
                 $repair = MtcRepair::updateOrCreate(
                     ['qmos_repair_id' => $id],
                     [
@@ -116,18 +133,81 @@ class MtcRepairSyncer
             }
         }
 
-        $tidakAdaDiApi = MtcRepair::whereNotIn('qmos_repair_id', $idDariApi)
-            ->orderBy('qmos_repair_id')
-            ->pluck('qmos_repair_id')
-            ->all();
+        // Hapus hanya kalau respons API lengkap (bukan sebagian karena paginasi/filter/timeout)
+        $total   = (int) ($response['total'] ?? 0);
+        $lengkap = count($data) >= $total;
+
+        if (!$lengkap) {
+            Log::warning('Respons API QMOS tidak lengkap, penghapusan dilewati', [
+                'diterima' => count($data),
+                'total'    => $total,
+            ]);
+        }
+
+        $dihapus = $lengkap
+            ? $this->hapusYangTidakAdaDiApi($idDariApi, $izinkanKosong)
+            : 0;
 
         return [
-            'total_api'        => (int) $response['total'],
+            'total_api'        => $total,
             'baru'             => $baru,
             'diperbarui'       => $diperbarui,
             'dilewati'         => $dilewati,
-            'tidak_ada_di_api' => $tidakAdaDiApi,
+            'dihapus'          => $dihapus,
+            'tidak_ada_di_api' => [],
         ];
+    }
+
+    /**
+     * Hapus data QMOS yang sudah tidak ada di API, beserta RRF dan turunannya
+     * (parts, foto, approval, log). Baris dengan sumber selain 'qmos' tidak pernah disentuh.
+     */
+    private function hapusYangTidakAdaDiApi(array $idDariApi, bool $izinkanKosong = false): int
+    {
+        // Respons kosong hanya boleh menghapus data kalau diizinkan eksplisit
+        if (count($idDariApi) === 0 && !$izinkanKosong) {
+            return 0;
+        }
+
+        $dihapus   = 0;
+        $hapusFile = [];
+
+        $query = MtcRepair::with('rrf.photos')
+            ->where('sumber', self::SUMBER_QMOS);
+
+        if (count($idDariApi) > 0) {
+            $query->whereNotIn('qmos_repair_id', $idDariApi);
+        }
+
+        $yangHilang = $query->get();
+
+        DB::transaction(function () use ($yangHilang, &$dihapus, &$hapusFile) {
+            foreach ($yangHilang as $repair) {
+                $rrf = $repair->rrf;
+
+                if ($rrf) {
+                    foreach ($rrf->photos as $foto) {
+                        $hapusFile[] = $foto->file_path;
+                    }
+
+                    $rrf->photos()->delete();
+                    $rrf->parts()->delete();
+                    $rrf->approvals()->delete();
+                    $rrf->statusLogs()->delete();
+                    $rrf->delete();
+                }
+
+                $repair->delete();
+                $dihapus++;
+            }
+        });
+
+        // File fisik dihapus setelah transaksi sukses
+        if ($hapusFile) {
+            Storage::disk('public')->delete($hapusFile);
+        }
+
+        return $dihapus;
     }
 
     private function tanggal($value): ?string

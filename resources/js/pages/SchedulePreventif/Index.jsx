@@ -1,5 +1,6 @@
 import Sidebar from '@/Components/Sidebar';
-import React, { useEffect, useState } from 'react';
+import PageBackground from '@/Components/PageBackground';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import axios from 'axios';
 
@@ -55,7 +56,7 @@ const ICONS = {
     download: { sw: 2, paths: ['M12 3v12m0 0 4-4m-4 4-4-4', 'M5 21h14'] },
 };
 
-function Icon({ type, className = 'h-4 w-4' }) {
+const Icon = memo(function Icon({ type, className = 'h-4 w-4' }) {
     const icon = ICONS[type];
     if (!icon) return null;
 
@@ -75,13 +76,12 @@ function Icon({ type, className = 'h-4 w-4' }) {
             ))}
         </svg>
     );
-}
+});
 
 /* ------------------------------------------------------------------
 | STYLE TOKENS (sama dengan halaman Preventif Mesin)
 ------------------------------------------------------------------ */
-const card =
-    'rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_40px_-12px_rgba(15,23,42,0.12)]';
+const card = 'rounded-2xl border border-slate-200/70 bg-white shadow-sm';
 
 const selectClass =
     'h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10';
@@ -119,10 +119,15 @@ const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'S
 const WEEKS = MONTHS_SHORT.flatMap((_, m) => [1, 2, 3, 4].map((w) => [m + 1, w]));
 
 // kolom kiri yang menempel saat scroll ke samping: [Nama Line] [Plan/Act]
-const COL_BARIS = { left: 0, width: 170 };
-const COL_JENIS = { left: 170, width: 64 };
-const COL_TOTAL = { left: 0, width: 234 };
-const stickyCol = (c) => ({ position: 'sticky', left: c.left, width: c.width, minWidth: c.width, maxWidth: c.width });
+const STICKY_BARIS = { position: 'sticky', left: 0, width: 170, minWidth: 170, maxWidth: 170 };
+const STICKY_BARIS_HEAD = { ...STICKY_BARIS, zIndex: 30 };
+const STICKY_BARIS_CELL = { ...STICKY_BARIS, zIndex: 10 };
+const STICKY_JENIS = { position: 'sticky', left: 170, width: 64, minWidth: 64, maxWidth: 64 };
+const STICKY_JENIS_HEAD = { ...STICKY_JENIS, zIndex: 30 };
+const STICKY_JENIS_CELL = { ...STICKY_JENIS, zIndex: 10 };
+const STICKY_TOTAL_CELL = { position: 'sticky', left: 0, width: 234, minWidth: 234, maxWidth: 234, zIndex: 10 };
+
+const EMPTY_ENTRIES = [];
 
 // garis pemisah awal tiap bulan
 const awalBulan = (w) => (w === 1 ? 'border-l border-l-slate-300' : '');
@@ -134,36 +139,46 @@ const parseKodes = (text) =>
 // Jumlah kode yang tampil langsung di sel. Sisanya masuk tombol "+N".
 const MAKS_PILL = 1;
 
-// Arsiran garis biru muda (samar) untuk sel Act.
+// Arsiran garis biru muda (samar) untuk sel Act (dipakai di legenda & CSS .idx-arsir).
 const ARSIRAN_ACT =
     'repeating-linear-gradient(45deg, #93c5fd 0, #93c5fd 1.5px, #eff6ff 1.5px, #eff6ff 8px)';
 
-// Warna tiap kode otomatis & tetap: kode yang sama selalu berwarna sama.
+// Warna tiap kode otomatis & tetap (di-cache supaya tidak dihitung ulang tiap render).
 const kodeKeAngka = (kode) =>
     [...String(kode)].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0);
 
+const WARNA_KODE_CACHE = new Map();
 function warnaKode(kode) {
-    const hue = Math.round((kodeKeAngka(kode) * 137.508) % 360);
+    const key = String(kode);
+    let cached = WARNA_KODE_CACHE.get(key);
+    if (cached) return cached;
 
-    return {
-        bg: `hsl(${hue} 85% 92%)`,
-        fg: `hsl(${hue} 65% 26%)`,
-        border: `hsl(${hue} 65% 72%)`,
-        solid: `hsl(${hue} 65% 42%)`,
+    const hue = Math.round((kodeKeAngka(key) * 137.508) % 360);
+    cached = {
+        normal: {
+            backgroundColor: `hsl(${hue} 85% 92%)`,
+            borderColor: `hsl(${hue} 65% 72%)`,
+            color: `hsl(${hue} 65% 26%)`,
+        },
+        aktif: {
+            backgroundColor: `hsl(${hue} 65% 42%)`,
+            borderColor: `hsl(${hue} 65% 42%)`,
+            color: '#fff',
+        },
     };
+    WARNA_KODE_CACHE.set(key, cached);
+
+    return cached;
 }
 
-function KodePill({ kode, aktif = false, onClick, title }) {
+const KodePill = memo(function KodePill({ kode, aktif = false, onClick, title }) {
     const w = warnaKode(kode);
     const Tag = onClick ? 'button' : 'span';
-
-    const style = aktif
-        ? { backgroundColor: w.solid, borderColor: w.solid, color: '#fff' }
-        : { backgroundColor: w.bg, borderColor: w.border, color: w.fg };
+    const style = aktif ? w.aktif : w.normal;
 
     const ukuran = onClick
         ? 'cursor-pointer px-2.5 py-1 text-xs transition duration-150 hover:-translate-y-0.5 hover:shadow-sm active:scale-95'
-        : 'idx-pill px-1.5 py-0.5 text-[11px]';
+        : 'px-1.5 py-0.5 text-[11px]';
 
     return (
         <Tag
@@ -176,20 +191,20 @@ function KodePill({ kode, aktif = false, onClick, title }) {
             {kode}
         </Tag>
     );
-}
+});
 
 // Isi sel jadwal: tampilkan MAKS_PILL kode saja, sisanya jadi tombol "+N"
-function KodeCell({ entries, namaItem, onLihatSemua }) {
-    const tampil = entries.slice(0, MAKS_PILL);
-    const sisa = entries.length - tampil.length;
-
+const KodeCell = memo(function KodeCell({ entries, namaItem, onLihatSemua }) {
     if (entries.length === 0) {
         return (
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-md text-slate-300 opacity-0 transition duration-200 group-hover:opacity-100">
-                <Icon type="plus" className="h-3.5 w-3.5" />
+            <span className="inline-flex h-5 w-5 items-center justify-center text-sm font-semibold leading-none text-slate-300 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                +
             </span>
         );
     }
+
+    const tampil = entries.slice(0, MAKS_PILL);
+    const sisa = entries.length - tampil.length;
 
     return (
         <div className="flex flex-wrap items-center justify-center gap-1">
@@ -205,14 +220,128 @@ function KodeCell({ entries, namaItem, onLihatSemua }) {
                         ev.stopPropagation(); // jangan ikut membuka modal edit Plan
                         onLihatSemua();
                     }}
-                    className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-slate-500 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 active:scale-95"
+                    className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-slate-500 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600"
                 >
                     +{sisa}
                 </button>
             )}
         </div>
     );
-}
+});
+
+const PlanCell = memo(function PlanCell({ barisId, label, bulan, minggu, entries, namaItem, onOpenCell, onLihatSemua }) {
+    const handleOpen = useCallback(() => onOpenCell(barisId, label, bulan, minggu), [onOpenCell, barisId, label, bulan, minggu]);
+    const handleLihat = useCallback(() => onLihatSemua(barisId, label, bulan, minggu), [onLihatSemua, barisId, label, bulan, minggu]);
+
+    return (
+        <td
+            onClick={handleOpen}
+            title={`Klik untuk mengisi kode Plan · ${MONTHS[bulan - 1]} W${minggu}`}
+            className={`group min-w-[48px] cursor-pointer whitespace-normal break-words border-b border-r border-slate-100 ${awalBulan(minggu)} px-1 py-3 text-center text-[11px] font-bold hover:bg-blue-50`}
+        >
+            <KodeCell entries={entries} namaItem={namaItem} onLihatSemua={handleLihat} />
+        </td>
+    );
+});
+
+const ActCell = memo(function ActCell({ barisId, bulan, minggu, terarsir, onToggle }) {
+    const handleClick = useCallback(() => onToggle(barisId, bulan, minggu), [onToggle, barisId, bulan, minggu]);
+
+    return (
+        <td
+            onClick={handleClick}
+            title={terarsir ? 'Klik untuk hapus arsir' : 'Klik untuk memberi arsir'}
+            className={`min-w-[48px] cursor-pointer select-none border-b border-r border-slate-200 ${awalBulan(minggu)} px-1 py-3 ${
+                terarsir ? 'idx-arsir hover:brightness-95' : 'bg-white hover:bg-emerald-50/60'
+            }`}
+        />
+    );
+});
+
+const JadwalBarisRow = memo(function JadwalBarisRow({
+    b,
+    label,
+    bisaHapus,
+    plan,
+    arsirLokal,
+    namaItem,
+    onUbahBaris,
+    onHapusBaris,
+    onOpenCell,
+    onLihatSemua,
+    onToggleArsir,
+}) {
+    return (
+        <>
+            {/* ---------- PLAN ---------- */}
+            <tr>
+                <td
+                    rowSpan={2}
+                    style={STICKY_BARIS_CELL}
+                    className="whitespace-normal border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-center align-middle"
+                >
+                    <p className="break-words text-xs font-bold text-slate-800">{label}</p>
+
+                    {b.zona && <p className="mt-0.5 text-[10px] font-medium text-slate-400">Zona {b.zona}</p>}
+
+                    <div className="mt-2 flex items-center justify-center gap-1.5">
+                        <button type="button" title="Ubah zona / nama baris" onClick={() => onUbahBaris(b)} className={`${iconBtn('blue')} h-7 w-7`}>
+                            <Icon type="edit" className="h-3.5 w-3.5" />
+                        </button>
+
+                        {bisaHapus && (
+                            <button type="button" title="Hapus baris" onClick={() => onHapusBaris(b, label)} className={`${iconBtn('red')} h-7 w-7`}>
+                                <Icon type="trash" className="h-3.5 w-3.5" />
+                            </button>
+                        )}
+                    </div>
+                </td>
+
+                <td
+                    style={STICKY_JENIS_CELL}
+                    className="border-b border-r-2 border-slate-100 border-r-slate-300 bg-white px-2 py-3 text-center"
+                >
+                    <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-blue-600">PLAN</span>
+                </td>
+
+                {WEEKS.map(([m, w]) => (
+                    <PlanCell
+                        key={`${m}-${w}`}
+                        barisId={b.id}
+                        label={label}
+                        bulan={m}
+                        minggu={w}
+                        entries={plan?.[`${b.id}-${m}-${w}`] ?? EMPTY_ENTRIES}
+                        namaItem={namaItem}
+                        onOpenCell={onOpenCell}
+                        onLihatSemua={onLihatSemua}
+                    />
+                ))}
+            </tr>
+
+            {/* ---------- ACT ---------- */}
+            <tr>
+                <td
+                    style={STICKY_JENIS_CELL}
+                    className="border-b border-r-2 border-slate-200 border-r-slate-300 bg-white px-2 py-3 text-center"
+                >
+                    <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-600">ACT</span>
+                </td>
+
+                {WEEKS.map(([m, w]) => (
+                    <ActCell
+                        key={`${m}-${w}`}
+                        barisId={b.id}
+                        bulan={m}
+                        minggu={w}
+                        terarsir={Boolean(arsirLokal[`${b.id}-${m}-${w}`])}
+                        onToggle={onToggleArsir}
+                    />
+                ))}
+            </tr>
+        </>
+    );
+});
 
 function Field({ label, error, children }) {
     return (
@@ -953,13 +1082,24 @@ function buatExcelHtml({ tahun, items, baris, plan, arsir, totals }) {
 }
 
 
-const emptyZona = { id: null, no: '', zona: '', nama_line: '', jumlah_mesin: 1 };
+const emptyZona = { id: null, no: '', zona: '', zona_divisi: '', nama_line: '', kata_divisi: '', kata_kunci: '', jumlah_mesin: 1 };
+
+// cadangan nama divisi per zona (utama dikirim dari server lewat prop zonaDivisi)
+const DIVISI_ZONA_DEFAULT = { 1: 'Headrest', 2: 'Saidan', 3: 'Sewing', 4: 'Sewing', 5: 'Utility' };
+
+// "d52, d14" -> ['d52', 'd14']
+const kataList = (teks) =>
+    String(teks ?? '')
+        .split(/[,;\n]+/)
+        .map((x) => x.trim())
+        .filter(Boolean);
 const ARSIR_KOSONG = {};
 
 export default function Index({
     tahun,
     items = [],
     zonas = [],
+    zonaDivisi = DIVISI_ZONA_DEFAULT,
     baris = [],
     plan = {},
     act = {},
@@ -976,6 +1116,7 @@ export default function Index({
 
     // modal zona
     const [zonaForm, setZonaForm] = useState(null);
+    const [zonaBaruMode, setZonaBaruMode] = useState(false);
     const [zonaErrors, setZonaErrors] = useState({});
 
     // modal input kode (Plan)
@@ -1026,9 +1167,6 @@ export default function Index({
         );
 
     /* ---------------- helper grid ---------------- */
-    // plan / act: "baris-bulan-minggu" => [{ kode, n }]
-    const entriOf = (sumber, barisId, bulan, minggu) => sumber?.[`${barisId}-${bulan}-${minggu}`] ?? [];
-
     // Nama baris: Nama Line zona (kalau terhubung) > nama manual > "Baris N"
     const barisLabel = (b, i) => {
         if (b.nama_line && b.nama_line.trim() !== '') return b.nama_line;
@@ -1037,28 +1175,59 @@ export default function Index({
     };
 
     const totalOf = (bulan, minggu, jenis) => totals?.[`${bulan}-${minggu}`]?.[jenis] ?? 0;
-    const namaItem = Object.fromEntries(items.map((i) => [i.kode, i.item_preventif]));
+    const namaItem = useMemo(() => Object.fromEntries(items.map((i) => [i.kode, i.item_preventif])), [items]);
+
+    // Ref supaya handler sel tetap stabil dan React.memo di baris/sel tidak re-render massal
+    const planRef = useRef(plan);
+    planRef.current = plan;
+    const arsirRef = useRef(arsirLokal);
+    arsirRef.current = arsirLokal;
 
     // zona yang sudah dipakai baris lain (pada tahun yang tampil)
     const zonaDipakai = (zonaId, barisId) =>
         baris.some((b) => b.zona_id === zonaId && b.id !== barisId);
 
     // ringkasan setahun
-    const sumPlan = WEEKS.reduce((n, [m, w]) => n + Number(totalOf(m, w, 'plan')), 0);
-    const sumAct = WEEKS.reduce((n, [m, w]) => n + Number(totalOf(m, w, 'act')), 0);
-    const sumCapai = sumPlan > 0 ? Math.round((sumAct / sumPlan) * 100) : 0;
+    const { sumPlan, sumAct, sumCapai } = useMemo(() => {
+        let p = 0;
+        let a = 0;
+        for (const [m, w] of WEEKS) {
+            const t = totals?.[`${m}-${w}`];
+            p += Number(t?.plan ?? 0);
+            a += Number(t?.act ?? 0);
+        }
+        return {
+            sumPlan: p,
+            sumAct: a,
+            sumCapai: p > 0 ? Math.round((a / p) * 100) : 0,
+        };
+    }, [totals]);
 
     /* ---------------- ZONA: tambah / edit / hapus ---------------- */
     const openZona = (zona = null) => {
         setZonaErrors({});
-        setZonaForm(zona ? { ...zona, no: zona.no ?? '' } : { ...emptyZona });
+        setZonaBaruMode(false);
+        setZonaForm(
+            zona
+                ? {
+                    ...zona,
+                    no: zona.no ?? '',
+                    zona_divisi: '',
+                    kata_divisi: zona.kata_divisi ?? '',
+                    kata_kunci: zona.kata_kunci ?? '',
+                }
+                : { ...emptyZona }
+        );
     };
 
     const kirimZona = () => {
         const body = {
             no: zonaForm.no === '' ? null : zonaForm.no,
             zona: zonaForm.zona,
+            zona_divisi: zonaBaruMode ? zonaForm.zona_divisi : '',
             nama_line: zonaForm.nama_line,
+            kata_divisi: zonaForm.kata_divisi,
+            kata_kunci: zonaForm.kata_kunci,
             jumlah_mesin: zonaForm.jumlah_mesin,
         };
 
@@ -1114,25 +1283,41 @@ export default function Index({
     };
 
     /* ---------------- PLAN: input kode per week ---------------- */
-    const openCell = (b, i, bulan, minggu) => {
+    const openCell = useCallback((barisId, label, bulan, minggu) => {
+        const entries = planRef.current?.[`${barisId}-${bulan}-${minggu}`] ?? EMPTY_ENTRIES;
         setCellError('');
         setCell({
-            barisId: b.id,
-            label: barisLabel(b, i),
+            barisId,
+            label,
             bulan,
             minggu,
-            text: entriOf(plan, b.id, bulan, minggu).map((e) => e.kode).join(', '),
+            text: entries.map((e) => e.kode).join(', '),
         });
-    };
+    }, []);
+
+    const openLihatSemua = useCallback(
+        (barisId, label, bulan, minggu) => {
+            const entries = planRef.current?.[`${barisId}-${bulan}-${minggu}`] ?? EMPTY_ENTRIES;
+            setLihatKode({
+                jenis: 'Plan',
+                label,
+                bulan,
+                minggu,
+                entries,
+                edit: () => openCell(barisId, label, bulan, minggu),
+            });
+        },
+        [openCell]
+    );
 
     /* ---------------- BARIS PLAN/ACT: tambah / ubah / hapus ---------------- */
     const openTambahBaris = () => {
         setBarisForm({ id: null, zona_id: '', nama: '' });
     };
 
-    const openUbahBaris = (b) => {
+    const openUbahBaris = useCallback((b) => {
         setBarisForm({ id: b.id, zona_id: b.zona_id ?? '', nama: b.nama ?? '' });
-    };
+    }, []);
 
     const saveBaris = () => {
         const body = {
@@ -1156,10 +1341,10 @@ export default function Index({
         }
     };
 
-    const confirmDeleteBaris = (b, i) => {
+    const confirmDeleteBaris = useCallback((b, label) => {
         setConfirmDialog({
             title: 'Hapus baris?',
-            message: `Apakah kamu yakin ingin menghapus ${barisLabel(b, i)}?`,
+            message: `Apakah kamu yakin ingin menghapus ${label}?`,
             confirmLabel: 'Ya, Hapus',
             tone: 'red',
             onConfirm: () => {
@@ -1171,7 +1356,7 @@ export default function Index({
                 });
             },
         });
-    };
+    }, []);
 
     const toggleKode = (kode) => {
         const set = new Set(parseKodes(cell.text));
@@ -1201,33 +1386,36 @@ export default function Index({
     };
 
     /* ---------------- ACT: klik sekali untuk arsir / hapus arsir ---------------- */
-    const toggleArsir = async (barisId, bulan, minggu) => {
-        const key = `${barisId}-${bulan}-${minggu}`;
-        const aktifBaru = !arsirLokal[key];
+    const toggleArsir = useCallback(
+        async (barisId, bulan, minggu) => {
+            const key = `${barisId}-${bulan}-${minggu}`;
+            const aktifBaru = !arsirRef.current[key];
 
-        const setKey = (nilai) =>
-            setArsirLokal((prev) => {
-                const next = { ...prev };
-                if (nilai) next[key] = true;
-                else delete next[key];
-                return next;
-            });
+            const setKey = (nilai) =>
+                setArsirLokal((prev) => {
+                    const next = { ...prev };
+                    if (nilai) next[key] = true;
+                    else delete next[key];
+                    return next;
+                });
 
-        setKey(aktifBaru); // tampilan berubah langsung
+            setKey(aktifBaru); // tampilan berubah langsung
 
-        try {
-            await axios.post('/schedule-preventif/arsir', {
-                tahun,
-                baris_id: barisId,
-                bulan,
-                minggu,
-                aktif: aktifBaru,
-            });
-        } catch (e) {
-            setKey(!aktifBaru); // gagal simpan: kembalikan
-            setErrorMessage(e.response?.data?.message ?? 'Gagal menyimpan arsir.');
-        }
-    };
+            try {
+                await axios.post('/schedule-preventif/arsir', {
+                    tahun,
+                    baris_id: barisId,
+                    bulan,
+                    minggu,
+                    aktif: aktifBaru,
+                });
+            } catch (e) {
+                setKey(!aktifBaru); // gagal simpan: kembalikan
+                setErrorMessage(e.response?.data?.message ?? 'Gagal menyimpan arsir.');
+            }
+        },
+        [tahun]
+    );
 
     /* ---------------- EXPORT EXCEL ---------------- */
 
@@ -1283,7 +1471,7 @@ export default function Index({
 
     const terpilih = new Set(cell ? parseKodes(cell.text) : []);
 
-    const totalMesin = zonas.reduce((n, z) => n + Number(z.jumlah_mesin || 0), 0);
+    const totalMesin = useMemo(() => zonas.reduce((n, z) => n + Number(z.jumlah_mesin || 0), 0), [zonas]);
 
     const tabs = [
         { key: 'jadwal', label: 'Jadwal', icon: 'calendar', count: null },
@@ -1293,40 +1481,43 @@ export default function Index({
     const tabIndex = tabs.findIndex((t) => t.key === tab);
 
     // Kartu ringkasan (memakai data yang sudah ada)
-    const stats = [
-        {
-            label: `Total Plan ${tahun}`,
-            value: sumPlan,
-            hint: 'Tanggal plan semua baris',
-            icon: 'calendar',
-            tone: 'from-blue-500 to-indigo-600',
-            soft: 'bg-blue-50 text-blue-600',
-        },
-        {
-            label: `Total Act ${tahun}`,
-            value: sumAct,
-            hint: 'Dari checklist Preventif Mesin',
-            icon: 'check',
-            tone: 'from-emerald-500 to-green-600',
-            soft: 'bg-emerald-50 text-emerald-600',
-        },
-        {
-            label: 'Pencapaian',
-            value: `${sumCapai}%`,
-            hint: 'Act dibanding Plan',
-            icon: 'chart',
-            tone: sumCapai >= 100 ? 'from-emerald-500 to-green-600' : 'from-violet-500 to-purple-600',
-            soft: sumCapai >= 100 ? 'bg-emerald-50 text-emerald-600' : 'bg-violet-50 text-violet-600',
-        },
-        {
-            label: 'Total Mesin',
-            value: totalMesin,
-            hint: `${zonas.length} zona · ${baris.length} baris jadwal`,
-            icon: 'pin',
-            tone: 'from-cyan-500 to-sky-600',
-            soft: 'bg-cyan-50 text-cyan-600',
-        },
-    ];
+    const stats = useMemo(
+        () => [
+            {
+                label: `Total Plan ${tahun}`,
+                value: sumPlan,
+                hint: 'Tanggal plan semua baris',
+                icon: 'calendar',
+                tone: 'from-blue-500 to-indigo-600',
+                soft: 'bg-blue-50 text-blue-600',
+            },
+            {
+                label: `Total Act ${tahun}`,
+                value: sumAct,
+                hint: 'Dari checklist Preventif Mesin',
+                icon: 'check',
+                tone: 'from-emerald-500 to-green-600',
+                soft: 'bg-emerald-50 text-emerald-600',
+            },
+            {
+                label: 'Pencapaian',
+                value: `${sumCapai}%`,
+                hint: 'Act dibanding Plan',
+                icon: 'chart',
+                tone: sumCapai >= 100 ? 'from-emerald-500 to-green-600' : 'from-violet-500 to-purple-600',
+                soft: sumCapai >= 100 ? 'bg-emerald-50 text-emerald-600' : 'bg-violet-50 text-violet-600',
+            },
+            {
+                label: 'Total Mesin',
+                value: totalMesin,
+                hint: `${zonas.length} zona · ${baris.length} baris jadwal`,
+                icon: 'pin',
+                tone: 'from-cyan-500 to-sky-600',
+                soft: 'bg-cyan-50 text-cyan-600',
+            },
+        ],
+        [tahun, sumPlan, sumAct, sumCapai, totalMesin, zonas.length, baris.length]
+    );
 
     const delay = (ms) => ({ animationDelay: `${ms}ms` });
 
@@ -1356,26 +1547,19 @@ export default function Index({
             <Head title="Schedule Preventif" />
 
             <style>{`
-                @keyframes idxRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+                @keyframes idxRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
                 @keyframes idxFade { from { opacity: 0; } to { opacity: 1; } }
                 @keyframes idxPop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
                 @keyframes idxSlide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
-                @keyframes idxFloat { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(30px,-24px,0) scale(1.08); } }
-                @keyframes idxFloatReverse { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(-34px,22px,0) scale(1.1); } }
-                @keyframes idxShimmer { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
-                @keyframes idxPill { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.08); } 100% { transform: scale(1); opacity: 1; } }
                 @keyframes idxShake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 
-                .idx-rise { animation: idxRise .7s cubic-bezier(.22,1,.36,1) both; }
-                .idx-rise-fast { animation: idxRise .4s cubic-bezier(.22,1,.36,1) both; }
-                .idx-fade { animation: idxFade .25s ease-out both; }
-                .idx-pop { animation: idxPop .4s cubic-bezier(.22,1,.36,1) both; }
-                .idx-slide { animation: idxSlide .45s cubic-bezier(.22,1,.36,1) both; }
-                .idx-float { animation: idxFloat 14s ease-in-out infinite; }
-                .idx-float-reverse { animation: idxFloatReverse 17s ease-in-out infinite; }
-                .idx-shimmer { background-size: 200% 100%; animation: idxShimmer 6s linear infinite; }
-                .idx-pill { animation: idxPill .3s ease-out both; }
+                .idx-rise { animation: idxRise .35s cubic-bezier(.22,1,.36,1) both; }
+                .idx-rise-fast { animation: idxRise .25s cubic-bezier(.22,1,.36,1) both; }
+                .idx-fade { animation: idxFade .2s ease-out both; }
+                .idx-pop { animation: idxPop .28s cubic-bezier(.22,1,.36,1) both; }
+                .idx-slide { animation: idxSlide .3s cubic-bezier(.22,1,.36,1) both; }
                 .idx-shake { animation: idxShake .3s ease-in-out; }
+                .idx-arsir { background-image: ${ARSIRAN_ACT}; }
 
                 .idx-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
                 .idx-scroll::-webkit-scrollbar-track { background: transparent; }
@@ -1383,29 +1567,15 @@ export default function Index({
                 .idx-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,.55); }
 
                 @media (prefers-reduced-motion: reduce) {
-                    .idx-rise, .idx-rise-fast, .idx-fade, .idx-pop, .idx-slide,
-                    .idx-float, .idx-float-reverse, .idx-shimmer, .idx-pill, .idx-shake { animation: none !important; }
+                    .idx-rise, .idx-rise-fast, .idx-fade, .idx-pop, .idx-slide, .idx-shake { animation: none !important; }
                 }
             `}</style>
 
-            <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-slate-50 text-slate-800">
-                {/* BACKGROUND */}
-                <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-                    <div className="idx-float absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full bg-blue-300/30 blur-[100px]" />
-                    <div className="idx-float-reverse absolute right-[-100px] top-[8%] h-[440px] w-[440px] rounded-full bg-indigo-300/25 blur-[110px]" />
-                    <div
-                        className="absolute inset-0 opacity-[0.35]"
-                        style={{
-                            backgroundImage: 'radial-gradient(rgba(100,116,139,.22) 1px, transparent 1px)',
-                            backgroundSize: '22px 22px',
-                            maskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                            WebkitMaskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                        }}
-                    />
-                </div>
+            <div className="relative flex min-h-screen flex-col overflow-x-clip bg-slate-50 text-slate-800">
+                <PageBackground />
 
                 {/* HEADER */}
-                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-lg shadow-slate-950/20">
+                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-md shadow-slate-950/15">
                     <div className="w-full px-3 py-3 sm:px-5 2xl:px-8">
                         <div className="flex items-center gap-3">
                             <button
@@ -1427,8 +1597,7 @@ export default function Index({
                         </div>
                     </div>
 
-                    {/* garis aksen bergerak */}
-                    <div className="idx-shimmer h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 via-cyan-300 to-blue-400" />
+                    <div className="h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 to-cyan-300" />
                 </header>
 
                 {/* full lebar: tidak ada max-width, jadi saat zoom in kartu tetap penuh kiri-kanan */}
@@ -1579,15 +1748,15 @@ export default function Index({
 
                                 {/* TABEL: ukuran sel nyaman dibaca. Layar sempit = scroll ke samping (kolom kiri tetap menempel),
                                     layar lebar / zoom out = tabel melebar memenuhi card */}
-                                <div style={delay(360)} className={`idx-rise overflow-hidden ${card}`}>
-                                    <div className="idx-scroll overflow-x-auto">
+                                <div className={`overflow-hidden ${card}`}>
+                                    <div className="idx-scroll overflow-x-auto overscroll-x-contain">
                                         <table className="w-full border-separate border-spacing-0 whitespace-nowrap text-xs">
                                             <thead>
                                                 <tr>
-                                                    <th rowSpan={2} style={{ ...stickyCol(COL_BARIS), zIndex: 30 }} className={`${thNavy} text-center`}>
+                                                    <th rowSpan={2} style={STICKY_BARIS_HEAD} className={`${thNavy} text-center`}>
                                                         Nama Line
                                                     </th>
-                                                    <th rowSpan={2} style={{ ...stickyCol(COL_JENIS), zIndex: 30 }} className={`${thNavy} border-r-2 border-r-white/25 !px-2`} />
+                                                    <th rowSpan={2} style={STICKY_JENIS_HEAD} className={`${thNavy} border-r-2 border-r-white/25 !px-2`} />
 
                                                     {MONTHS_SHORT.map((m, idx) => (
                                                         <th
@@ -1625,89 +1794,20 @@ export default function Index({
                                                 )}
 
                                                 {baris.map((b, i) => (
-                                                    <React.Fragment key={b.id}>
-                                                        {/* ---------- PLAN ---------- */}
-                                                        <tr>
-                                                            <td
-                                                                rowSpan={2}
-                                                                style={{ ...stickyCol(COL_BARIS), zIndex: 10 }}
-                                                                className="whitespace-normal border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-center align-middle"
-                                                            >
-                                                                <p className="break-words text-xs font-bold text-slate-800">{barisLabel(b, i)}</p>
-
-                                                                {b.zona && <p className="mt-0.5 text-[10px] font-medium text-slate-400">Zona {b.zona}</p>}
-
-                                                                <div className="mt-2 flex items-center justify-center gap-1.5">
-                                                                    <button type="button" title="Ubah zona / nama baris" onClick={() => openUbahBaris(b)} className={`${iconBtn('blue')} h-7 w-7`}>
-                                                                        <Icon type="edit" className="h-3.5 w-3.5" />
-                                                                    </button>
-
-                                                                    {baris.length > 1 && (
-                                                                        <button type="button" title="Hapus baris" onClick={() => confirmDeleteBaris(b, i)} className={`${iconBtn('red')} h-7 w-7`}>
-                                                                            <Icon type="trash" className="h-3.5 w-3.5" />
-                                                                        </button>
-                                                                    )}
-                                                                </div>
-                                                            </td>
-
-                                                            <td
-                                                                style={{ ...stickyCol(COL_JENIS), zIndex: 10 }}
-                                                                className="border-b border-r-2 border-slate-100 border-r-slate-300 bg-white px-2 py-3 text-center"
-                                                            >
-                                                                <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-blue-600">PLAN</span>
-                                                            </td>
-
-                                                            {WEEKS.map(([m, w]) => (
-                                                                <td
-                                                                    key={`${m}-${w}`}
-                                                                    onClick={() => openCell(b, i, m, w)}
-                                                                    title={`Klik untuk mengisi kode Plan · ${MONTHS[m - 1]} W${w}`}
-                                                                    className={`group min-w-[48px] cursor-pointer whitespace-normal break-words border-b border-r border-slate-100 ${awalBulan(w)} px-1 py-3 text-center text-[11px] font-bold transition-colors duration-150 hover:bg-blue-50`}
-                                                                >
-                                                                    <KodeCell
-                                                                        entries={entriOf(plan, b.id, m, w)}
-                                                                        namaItem={namaItem}
-                                                                        onLihatSemua={() =>
-                                                                            setLihatKode({
-                                                                                jenis: 'Plan',
-                                                                                label: barisLabel(b, i),
-                                                                                bulan: m,
-                                                                                minggu: w,
-                                                                                entries: entriOf(plan, b.id, m, w),
-                                                                                edit: () => openCell(b, i, m, w),
-                                                                            })
-                                                                        }
-                                                                    />
-                                                                </td>
-                                                            ))}
-                                                        </tr>
-
-                                                        {/* ---------- ACT ---------- */}
-                                                        <tr>
-                                                            <td
-                                                                style={{ ...stickyCol(COL_JENIS), zIndex: 10 }}
-                                                                className="border-b border-r-2 border-slate-200 border-r-slate-300 bg-white px-2 py-3 text-center"
-                                                            >
-                                                                <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-600">ACT</span>
-                                                            </td>
-
-                                                            {WEEKS.map(([m, w]) => {
-                                                                const terarsir = Boolean(arsirLokal[`${b.id}-${m}-${w}`]);
-
-                                                                return (
-                                                                    <td
-                                                                        key={`${m}-${w}`}
-                                                                        onClick={() => toggleArsir(b.id, m, w)}
-                                                                        title={terarsir ? 'Klik untuk hapus arsir' : 'Klik untuk memberi arsir'}
-                                                                        style={terarsir ? { backgroundImage: ARSIRAN_ACT } : undefined}
-                                                                        className={`min-w-[48px] cursor-pointer select-none border-b border-r border-slate-200 ${awalBulan(w)} px-1 py-3 transition-all duration-200 ${
-                                                                            terarsir ? 'hover:brightness-95' : 'bg-white hover:bg-emerald-50/60'
-                                                                        }`}
-                                                                    />
-                                                                );
-                                                            })}
-                                                        </tr>
-                                                    </React.Fragment>
+                                                    <JadwalBarisRow
+                                                        key={b.id}
+                                                        b={b}
+                                                        label={barisLabel(b, i)}
+                                                        bisaHapus={baris.length > 1}
+                                                        plan={plan}
+                                                        arsirLokal={arsirLokal}
+                                                        namaItem={namaItem}
+                                                        onUbahBaris={openUbahBaris}
+                                                        onHapusBaris={confirmDeleteBaris}
+                                                        onOpenCell={openCell}
+                                                        onLihatSemua={openLihatSemua}
+                                                        onToggleArsir={toggleArsir}
+                                                    />
                                                 ))}
 
                                                 {/* ---------- REKAP PER WEEK ---------- */}
@@ -1718,7 +1818,7 @@ export default function Index({
                                                     <tr key={label}>
                                                         <td
                                                             colSpan={2}
-                                                            style={{ ...stickyCol(COL_TOTAL), zIndex: 10 }}
+                                                            style={STICKY_TOTAL_CELL}
                                                             className="border-b border-r-2 border-white/10 border-r-white/25 bg-[#0b1a4d] px-3 py-2.5 text-center text-xs font-bold text-white"
                                                         >
                                                             {label}
@@ -1744,7 +1844,7 @@ export default function Index({
                                                 <tr>
                                                     <td
                                                         colSpan={2}
-                                                        style={{ ...stickyCol(COL_TOTAL), zIndex: 10 }}
+                                                        style={STICKY_TOTAL_CELL}
                                                         className="border-r-2 border-white/10 border-r-white/25 bg-[#0b1a4d] px-3 py-2.5 text-center text-xs font-bold text-white"
                                                     >
                                                         Pencapaian
@@ -1781,7 +1881,7 @@ export default function Index({
                                     ),
                                 })}
 
-                                <div style={delay(80)} className={`idx-rise overflow-hidden ${card}`}>
+                                <div className={`overflow-hidden ${card}`}>
                                     <div className="idx-scroll overflow-x-auto">
                                         <table className="w-full border-separate border-spacing-0 text-sm">
                                             <thead>
@@ -1799,11 +1899,10 @@ export default function Index({
                                                     <tr><td colSpan={5}><EmptyState text="Belum ada item preventif." /></td></tr>
                                                 )}
 
-                                                {items.map((item, idx) => (
+                                                {items.map((item) => (
                                                     <tr
                                                         key={item.no}
-                                                        style={{ animation: `idxRise .4s ease-out ${Math.min(idx, 12) * 30}ms both` }}
-                                                        className="transition-colors duration-150 hover:bg-blue-50/40"
+                                                        className="hover:bg-blue-50/40"
                                                     >
                                                         <td className="border-b border-r border-slate-100 px-4 py-3 text-center"><KodePill kode={item.kode} /></td>
                                                         <td className="border-b border-r border-slate-100 px-4 py-3 font-medium text-slate-700">{item.item_preventif}</td>
@@ -1831,7 +1930,7 @@ export default function Index({
                                 {renderToolbar({
                                     title: 'Zona & Mesin',
                                     badge: `${totalMesin} mesin`,
-                                    desc: 'Nama Line dipakai sebagai nama baris di tab Jadwal. Menghubungkannya dilakukan lewat ikon pensil pada baris jadwal.',
+                                    desc: 'Pemetaan zona untuk Laporan Problem Mesin. Tiap baris punya syarat: Kata divisi (dicocokkan dengan divisi pelapor di RRF) dan/atau Kata lokasi (dicocokkan dengan lokasi dan nama mesin di RRF). Baris yang semua syaratnya terpenuhi menentukan zona; kalau beberapa cocok, baris dengan No paling kecil menang. Keduanya kosong = memakai Nama Line sebagai kata lokasi. Nama Line juga dipakai sebagai nama baris di tab Jadwal. Zona harus tunggal (mis. 1-5 atau zona baru), bukan gabungan seperti "3 & 4".',
                                     actions: (
                                         <button type="button" onClick={() => openZona()} className={btnToolbar}>
                                             <span className={shine} />
@@ -1841,14 +1940,16 @@ export default function Index({
                                     ),
                                 })}
 
-                                <div style={delay(80)} className={`idx-rise overflow-hidden ${card}`}>
+                                <div className={`overflow-hidden ${card}`}>
                                     <div className="idx-scroll overflow-x-auto">
                                         <table className="w-full border-separate border-spacing-0 text-sm">
                                             <thead>
                                                 <tr>
                                                     <th className={`${thNavy} w-16 text-center`}>No</th>
-                                                    <th className={`${thNavy} w-24 text-center`}>Zona</th>
+                                                    <th className={`${thNavy} w-44 text-center`}>Zona · Divisi</th>
                                                     <th className={`${thNavy} text-left`}>Nama Line</th>
+                                                    <th className={`${thNavy} text-left`}>Kata divisi RRF</th>
+                                                    <th className={`${thNavy} text-left`}>Kata lokasi RRF</th>
                                                     <th className={`${thNavy} w-32 text-center`}>Jumlah Mesin</th>
                                                     <th className={`${thNavy} w-32 text-center`}>Aksi</th>
                                                 </tr>
@@ -1856,20 +1957,53 @@ export default function Index({
 
                                             <tbody>
                                                 {zonas.length === 0 && (
-                                                    <tr><td colSpan={5}><EmptyState text="Belum ada zona. Tambahkan zona pertama untuk mulai menyusun jadwal." /></td></tr>
+                                                    <tr><td colSpan={7}><EmptyState text="Belum ada zona. Tambahkan zona pertama untuk mulai menyusun jadwal." /></td></tr>
                                                 )}
 
-                                                {zonas.map((z, idx) => (
+                                                {zonas.map((z) => (
                                                     <tr
                                                         key={z.id}
-                                                        style={{ animation: `idxRise .4s ease-out ${Math.min(idx, 12) * 30}ms both` }}
-                                                        className="transition-colors duration-150 hover:bg-blue-50/40"
+                                                        className="hover:bg-blue-50/40"
                                                     >
                                                         <td className="border-b border-r border-slate-100 px-4 py-3 text-center text-slate-500">{z.no}</td>
                                                         <td className="border-b border-r border-slate-100 px-4 py-3 text-center">
                                                             <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">{z.zona}</span>
+                                                            {zonaDivisi[z.zona] ? (
+                                                                <span className="ml-1.5 text-[11px] text-slate-400">{zonaDivisi[z.zona]}</span>
+                                                            ) : (
+                                                                <span
+                                                                    title="Zona harus tunggal (bukan gabungan seperti 3 & 4). Baris ini belum dibaca laporan, edit dan pisahkan per zona."
+                                                                    className="ml-1.5 text-[10px] font-semibold text-rose-500"
+                                                                >
+                                                                    tidak terbaca laporan
+                                                                </span>
+                                                            )}
                                                         </td>
                                                         <td className="border-b border-r border-slate-100 px-4 py-3 font-medium text-slate-700">{z.nama_line}</td>
+                                                        <td className="border-b border-r border-slate-100 px-4 py-3 text-xs">
+                                                            {kataList(z.kata_divisi).length ? (
+                                                                <div className="flex flex-wrap gap-1">
+                                                                    {kataList(z.kata_divisi).map((k) => (
+                                                                        <span key={k} className="rounded-md bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-700">{k}</span>
+                                                                    ))}
+                                                                </div>
+                                                            ) : (
+                                                                <span className="text-slate-300">-</span>
+                                                            )}
+                                                        </td>
+                                                        <td className="border-b border-r border-slate-100 px-4 py-3 text-xs">
+                                                            {kataList(z.kata_kunci).length ? (
+                                                                <div className="flex flex-wrap gap-1">
+                                                                    {kataList(z.kata_kunci).map((k) => (
+                                                                        <span key={k} className="rounded-md bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-700">{k}</span>
+                                                                    ))}
+                                                                </div>
+                                                            ) : kataList(z.kata_divisi).length ? (
+                                                                <span className="text-slate-300">-</span>
+                                                            ) : (
+                                                                <span className="italic text-slate-400">memakai nama line</span>
+                                                            )}
+                                                        </td>
                                                         <td className="border-b border-r border-slate-100 px-4 py-3 text-center text-slate-600">{z.jumlah_mesin}</td>
                                                         <td className="border-b border-slate-100 px-4 py-3">
                                                             <div className="flex items-center justify-center gap-2">
@@ -1887,7 +2021,7 @@ export default function Index({
 
                                             <tfoot>
                                                 <tr className="bg-[#0b1a4d]">
-                                                    <td colSpan={3} className="px-4 py-3 text-right text-xs font-bold text-white">Total Mesin</td>
+                                                    <td colSpan={5} className="px-4 py-3 text-right text-xs font-bold text-white">Total Mesin</td>
                                                     <td className="px-4 py-3 text-center text-xs font-bold text-white">{totalMesin}</td>
                                                     <td />
                                                 </tr>
@@ -1901,7 +2035,7 @@ export default function Index({
                 </main>
 
                 {/* FOOTER */}
-                <footer className="mt-auto border-t border-slate-200/70 bg-white/60 backdrop-blur-xl">
+                <footer className="mt-auto border-t border-slate-200/70 bg-white/95">
                     <div className="flex w-full items-center justify-center px-6 py-3 text-center">
                         <p className="text-xs font-medium text-slate-400">
                             © {new Date().getFullYear()} Emma Sarkilla · Schedule Preventif
@@ -1987,7 +2121,7 @@ export default function Index({
                 <ModalShell
                     icon="pin"
                     title={zonaForm.id ? 'Edit Zona' : 'Tambah Zona'}
-                    subtitle="Nama Line dipakai sebagai nama baris di jadwal"
+                    subtitle="Pemetaan zona untuk laporan, dan nama baris di jadwal"
                     onClose={() => setZonaForm(null)}
                     footer={
                         <>
@@ -2000,19 +2134,95 @@ export default function Index({
                 >
                     <div className="space-y-4">
                         <div className="grid grid-cols-3 gap-3">
-                            <Field label="No" error={zonaErrors.no}>
+                            <Field label="No (kosong = urut otomatis sesuai zona)" error={zonaErrors.no}>
                                 <input type="number" min="1" value={zonaForm.no} onChange={(e) => setZonaForm({ ...zonaForm, no: e.target.value })} placeholder="otomatis" className={inputClass} />
                             </Field>
                             <div className="col-span-2">
-                                <Field label="Zona" error={zonaErrors.zona}>
-                                    <input value={zonaForm.zona} onChange={(e) => setZonaForm({ ...zonaForm, zona: e.target.value })} placeholder="contoh: 2 atau 3 & 4" className={inputClass} />
+                                <Field label="Zona" error={zonaErrors.zona || zonaErrors.zona_divisi}>
+                                    {!zonaBaruMode ? (
+                                        <select
+                                            value={zonaDivisi[zonaForm.zona] ? String(zonaForm.zona) : ''}
+                                            onChange={(e) => {
+                                                if (e.target.value === '__tambah__') {
+                                                    setZonaBaruMode(true);
+                                                    setZonaForm({ ...zonaForm, zona: '', zona_divisi: '' });
+                                                } else {
+                                                    setZonaForm({ ...zonaForm, zona: e.target.value, zona_divisi: '' });
+                                                }
+                                            }}
+                                            className={inputClass}
+                                        >
+                                            <option value="">Pilih zona</option>
+                                            {Object.entries(zonaDivisi).map(([k, divisi]) => (
+                                                <option key={k} value={k}>Zona {k} · {divisi}</option>
+                                            ))}
+                                            <option value="__tambah__">+ Tambah zona baru...</option>
+                                        </select>
+                                    ) : (
+                                        <div className="space-y-1.5">
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <input
+                                                    autoFocus
+                                                    value={zonaForm.zona}
+                                                    onChange={(e) => setZonaForm({ ...zonaForm, zona: e.target.value })}
+                                                    placeholder="Kode zona (mis. 6)"
+                                                    className={inputClass}
+                                                />
+                                                <input
+                                                    value={zonaForm.zona_divisi}
+                                                    onChange={(e) => setZonaForm({ ...zonaForm, zona_divisi: e.target.value })}
+                                                    placeholder="Divisi (mis. Packing)"
+                                                    className={inputClass}
+                                                />
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setZonaBaruMode(false);
+                                                    setZonaForm({ ...zonaForm, zona: '', zona_divisi: '' });
+                                                }}
+                                                className="cursor-pointer text-xs font-semibold text-blue-600 hover:text-blue-700"
+                                            >
+                                                ← Pilih dari daftar zona
+                                            </button>
+                                        </div>
+                                    )}
                                 </Field>
                             </div>
                         </div>
 
                         <Field label="Nama line / mesin" error={zonaErrors.nama_line}>
-                            <input value={zonaForm.nama_line} onChange={(e) => setZonaForm({ ...zonaForm, nama_line: e.target.value })} className={inputClass} />
+                            <input
+                                value={zonaForm.nama_line}
+                                onChange={(e) => setZonaForm({ ...zonaForm, nama_line: e.target.value })}
+                                placeholder="contoh: Line D14 / Packing 1 (jadi nama baris di Jadwal)"
+                                className={inputClass}
+                            />
                         </Field>
+
+                        <Field label="Kata divisi RRF (pisahkan dengan koma)" error={zonaErrors.kata_divisi}>
+                            <input
+                                value={zonaForm.kata_divisi}
+                                onChange={(e) => setZonaForm({ ...zonaForm, kata_divisi: e.target.value })}
+                                placeholder="contoh: sewing"
+                                className={inputClass}
+                            />
+                        </Field>
+
+                        <Field label="Kata lokasi RRF (pisahkan dengan koma)" error={zonaErrors.kata_kunci}>
+                            <textarea
+                                rows={2}
+                                value={zonaForm.kata_kunci}
+                                onChange={(e) => setZonaForm({ ...zonaForm, kata_kunci: e.target.value })}
+                                placeholder="contoh: d52, d14, d74"
+                                className={inputClass}
+                            />
+                        </Field>
+
+                        <p className="flex gap-2 rounded-xl bg-blue-50 px-3 py-2.5 text-xs leading-relaxed text-blue-700">
+                            <Icon type="help" className="mt-0.5 h-4 w-4 shrink-0" />
+                            RRF masuk zona ini kalau divisi pelapornya memuat salah satu kata divisi DAN lokasi / nama mesinnya memuat salah satu kata lokasi (yang diisi saja yang dicek; huruf besar/kecil, spasi, dan tanda hubung diabaikan). Keduanya kosong = nama line dipakai sebagai kata lokasi.
+                        </p>
 
                         <Field label="Jumlah mesin" error={zonaErrors.jumlah_mesin}>
                             <input type="number" min="0" value={zonaForm.jumlah_mesin} onChange={(e) => setZonaForm({ ...zonaForm, jumlah_mesin: e.target.value })} className={inputClass} />

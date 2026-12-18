@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { AlertTriangle, ArrowLeft, FileSpreadsheet, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, FileSpreadsheet, Image as ImageIcon, Plus, Save, Search, Trash2 } from 'lucide-react';
 
 import ProduksiLayout from '../../../Components/ProduksiLayout';
 
@@ -162,6 +162,46 @@ const Info = ({ label, value }) => (
     </div>
 );
 
+/** Kotak ringkas untuk strip header (Line, PIC, Bulan, Minggu) */
+const Ringkas = ({ label, value }) => (
+    <div className="px-4 py-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+        <p className="mt-0.5 truncate text-sm font-bold text-slate-800">{value || '-'}</p>
+    </div>
+);
+
+/** Satu kolom foto (Before / After), gaya header berwarna seperti di Excel */
+function FotoKolom({ judul, warna, foto }) {
+    return (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className={`px-3 py-2 text-center text-xs font-bold text-white ${warna}`}>{judul}</div>
+
+            <div className="p-3">
+                {foto.length === 0 ? (
+                    <div className="flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 text-center text-slate-400">
+                        <ImageIcon className="h-6 w-6" />
+                        <p className="text-xs">Belum ada foto {judul.toLowerCase()}. Foto diunggah Admin di halaman RRF.</p>
+                    </div>
+                ) : (
+                    <div className={`grid gap-2 ${foto.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                        {foto.map((f, i) => (
+                            <a
+                                key={i}
+                                href={f.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="block overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+                            >
+                                <img src={f.url} alt={`Foto ${judul} ${i + 1}`} className="h-44 w-full object-contain" />
+                            </a>
+                        ))}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
     const [konfirmasi, setKonfirmasi] = useState(false);
     const [hapusModal, setHapusModal] = useState(false);
@@ -176,6 +216,8 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
 
     const { data, setData, errors } = form;
     const set = (k) => (e) => setData(k, e.target.value);
+    const fotoBefore = rrf.photos.filter((f) => f.tipe === 'before');
+    const fotoAfter = rrf.photos.filter((f) => f.tipe === 'after');
 
     const ubahCek = (i, k, v) => setData('cek_4m', data.cek_4m.map((r, idx) => (idx === i ? { ...r, [k]: v } : r)));
     const tambahCek = () => setData('cek_4m', [...data.cek_4m, { ...CEK_KOSONG }]);
@@ -254,6 +296,20 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                         </Link>
                     </div>
                 </section>
+                
+                {/* RINGKASAN GAYA EXCEL */}
+                <section className={`${card} overflow-hidden`}>
+                    <div className="grid grid-cols-2 divide-x divide-y divide-slate-100 sm:grid-cols-4 sm:divide-y-0">
+                        <Ringkas label="Line" value={rrf.lokasi} />
+                        <Ringkas label="PIC" value={rrf.pic} />
+                        <Ringkas label="Bulan" value={rrf.bulan} />
+                        <Ringkas label="Minggu" value={rrf.minggu} />
+                    </div>
+                    <div className="border-t border-amber-200 bg-amber-50 px-4 py-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">Problem</p>
+                        <p className="mt-0.5 text-base font-bold text-slate-900">{rrf.problem || '-'}</p>
+                    </div>
+                </section>
 
                 {/* DATA RRF */}
                 <Seksi judul="Data dari RRF" deskripsi="Referensi, tidak bisa diubah di sini.">
@@ -268,17 +324,6 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                         <Info label="Countermeasure (dari RRF)" value={rrf.counter_measure} />
                         <Info label="PIC MTC" value={rrf.pic} />
                     </div>
-
-                    {rrf.photos.length > 0 && (
-                        <div className="flex flex-wrap gap-2">
-                            {rrf.photos.map((f, i) => (
-                                <a key={i} href={f.url} target="_blank" rel="noreferrer" className="relative block h-20 w-20 overflow-hidden rounded-xl border border-slate-200">
-                                    <img src={f.url} alt={`Foto ${f.tipe}`} className="h-full w-full object-cover" />
-                                    <span className="absolute inset-x-0 bottom-0 bg-slate-900/60 text-center text-[10px] font-semibold text-white">{f.tipe}</span>
-                                </a>
-                            ))}
-                        </div>
-                    )}
                 </Seksi>
 
                 {pernah > 0 && (
@@ -381,7 +426,7 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                 </Seksi>
 
                 {/* TINDAK LANJUT */}
-                <Seksi judul="Tindak lanjut & evaluasi">
+                <Seksi judul="Tindak lanjut">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="PIC tindak lanjut" error={errors.pic_followup}>
                             <input value={data.pic_followup} onChange={set('pic_followup')} disabled={!bisaEdit} className={inputCls} />
@@ -390,14 +435,27 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                             <input type="date" value={data.target_selesai} onChange={set('target_selesai')} disabled={!bisaEdit} className={inputCls} />
                         </Field>
                     </div>
-                    <Field label="Evaluasi hasil" error={errors.evaluasi}>
-                        <textarea rows={3} value={data.evaluasi} onChange={set('evaluasi')} disabled={!bisaEdit} className={inputCls} />
-                    </Field>
-                    <Field label="Hasil" error={errors.hasil}>
-                        <Pilihan nilai={data.hasil} opsi={HASIL} onChange={(v) => setData('hasil', v)} disabled={!bisaEdit} />
-                    </Field>
                 </Seksi>
 
+                {/* PENANGANAN: Before | After | Evaluasi */}
+                <Seksi judul="Penanganan" deskripsi="Foto diambil dari RRF yang diisi Admin Maintenance. Evaluasi diisi di sini.">
+                    <div className="grid gap-4 lg:grid-cols-3">
+                        <FotoKolom judul="Before" warna="bg-orange-500" foto={fotoBefore} />
+                        <FotoKolom judul="After" warna="bg-emerald-500" foto={fotoAfter} />
+
+                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                            <div className="bg-sky-500 px-3 py-2 text-center text-xs font-bold text-white">Evaluasi</div>
+                            <div className="space-y-4 p-3">
+                                <Field label="Evaluasi hasil" error={errors.evaluasi}>
+                                    <textarea rows={5} value={data.evaluasi} onChange={set('evaluasi')} disabled={!bisaEdit} className={inputCls} />
+                                </Field>
+                                <Field label="Hasil" error={errors.hasil}>
+                                    <Pilihan nilai={data.hasil} opsi={HASIL} onChange={(v) => setData('hasil', v)} disabled={!bisaEdit} />
+                                </Field>
+                            </div>
+                        </div>
+                    </div>
+                </Seksi>
                 {bisaEdit && (
                     <div className={`${card} sticky bottom-3 z-30 flex items-center justify-between gap-3 p-3.5 shadow-xl shadow-slate-900/10`}>
                         {ada ? (

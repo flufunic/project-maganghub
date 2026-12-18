@@ -8,6 +8,7 @@ use App\Models\ScheduleBaris;
 use App\Models\ScheduleItemKode;
 use App\Models\SchedulePreventifPlan;
 use App\Models\ScheduleZona;
+use App\Services\LaporanMesinService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -70,8 +71,9 @@ class SchedulePreventifController extends Controller
             ->sortBy(fn ($i) => sprintf('%02d%s', strlen($i['kode']), $i['kode']))
             ->values();
 
-        // ---------- ZONA (tabel sendiri) ----------
-        $zonas = ScheduleZona::orderBy('no')->get();
+        // ---------- ZONA (tabel sendiri, selalu urut mengikuti zona & no) ----------
+        ScheduleZona::rapikanUrutan();
+        $zonas = ScheduleZona::orderBy('no')->orderBy('id')->get();
 
         // ---------- BARIS PLAN/ACT (soft delete otomatis tersaring) ----------
         $baris = ScheduleBaris::with('zona')->where('tahun', $tahun)->orderBy('urutan')->orderBy('id')->get();
@@ -203,6 +205,7 @@ class SchedulePreventifController extends Controller
             'tahun' => $tahun,
             'items' => $items,
             'zonas' => $zonas,
+            'zonaDivisi' => (object) LaporanMesinService::zonaDivisi(),
             'baris' => $baris->map(fn ($b) => [
                 'id' => $b->id,
                 'urutan' => $b->urutan,

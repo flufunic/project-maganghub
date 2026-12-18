@@ -17,6 +17,15 @@ return [
         '5'     => 'Utility',
     ],
 
+    // Jumlah mesin per zona (selain Sewing), dipakai kalau kolom zona di Daftar Mesin kosong.
+    'mesin_zona' => [
+        '1' => 4,    // Headrest
+        '2' => 21,   // Saidan
+        '5' => 8,    // Utility
+    ],
+
+    'mesin_sewing' => ['3' => 240, '4' => 240],
+
 
     // Cadangan kalau nama mesin tidak cocok dengan nama_line: kata di divisi pelapor / nama mesin => zona
     'divisi_kata' => [

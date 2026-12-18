@@ -174,35 +174,10 @@ const LAPORAN_MESIN = {
     title: 'Laporan Problem Mesin',
     desc: 'Pareto, activity & sparepart',
     // exact match, supaya induk tidak ikut menyala saat membuka History Mesin
-    match: (p) => p === '/mtc/laporan',
+    match: (p) => mulai(p, '/mtc/laporan'),
 };
 
-const HISTORY_MESIN = {
-    key: 'history-mesin',
-    href: '/mtc/laporan/history-mesin',
-    icon: 'mesin',
-    title: 'History Mesin',
-    desc: 'Riwayat perbaikan per mesin',
-    match: (p) => mulai(p, '/mtc/laporan/history-mesin'),
-};
 
-const TARGET_REPAIR = {
-    key: 'target-repair',
-    href: '/mtc/laporan/target',
-    icon: 'schedule',
-    title: 'Target Repair',
-    desc: 'Target downtime per zona',
-    match: (p) => mulai(p, '/mtc/laporan/target'),
-};
-
-const WEEKLY_REPORT = {
-    key: 'weekly-report',
-    href: '/mtc/laporan/weekly',
-    icon: 'laporan',
-    title: 'Weekly Report',
-    desc: 'MTTR, MTBF & efektifitas mesin',
-    match: (p) => mulai(p, '/mtc/laporan/weekly'),
-};
 
 /* ------------------------------------------------------------------
 | MENU PER ROLE
@@ -239,7 +214,7 @@ const ROLES = {
                         ...MENU.rrf,
                         desc: 'Verifikasi permintaan perbaikan',
                     },
-                    { ...LAPORAN_MESIN, children: [WEEKLY_REPORT, HISTORY_MESIN, TARGET_REPAIR] },
+                    LAPORAN_MESIN,
                 ],
             },
             {
@@ -272,7 +247,7 @@ const ROLES = {
                     MENU.overhaul,
                     MENU.joken,
                     { ...MENU.rrf, desc: 'Kelola data repair QMOS dan buat RRF Maintenance' },
-                    { ...LAPORAN_MESIN, children: [WEEKLY_REPORT, HISTORY_MESIN, TARGET_REPAIR] },
+                    LAPORAN_MESIN,
                     MENU.sop,
                     MENU.mesin,
                 ],
@@ -286,6 +261,9 @@ const getRole = (role) => ROLES[role] ?? ROLES.admin;
 
 /* ------------------------------------------------------------------
 | ANIMASI
+| Catatan performa: animasi yang berjalan terus-menerus (glow, garis
+| berjalan) sudah dihapus karena memaksa browser repaint tiap frame
+| dan membuat scroll lemot. Sisanya hanya jalan saat dibutuhkan.
 ------------------------------------------------------------------ */
 
 const STYLES = `
@@ -295,8 +273,6 @@ const STYLES = `
     @keyframes sbPing   { 0% { transform: scale(1); opacity: .5; } 80%,100% { transform: scale(2); opacity: 0; } }
     @keyframes sbBar    { from { transform: scaleY(0); } to { transform: scaleY(1); } }
     @keyframes sbSpin   { to { transform: rotate(360deg); } }
-    @keyframes sbGlow   { 0%,100% { opacity: .55; transform: scale(1); } 50% { opacity: .85; transform: scale(1.1); } }
-    @keyframes sbLine   { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
 
     .sb-item  { animation: sbItem .45s cubic-bezier(.22,1,.36,1) both; }
     .sb-fade  { animation: sbFade .25s ease-out both; }
@@ -304,11 +280,9 @@ const STYLES = `
     .sb-ping  { animation: sbPing 1.9s cubic-bezier(0,0,.2,1) infinite; }
     .sb-bar   { transform-origin: center; animation: sbBar .3s cubic-bezier(.22,1,.36,1) both; }
     .sb-spin  { animation: sbSpin .8s linear infinite; }
-    .sb-glow  { animation: sbGlow 8s ease-in-out infinite; }
-    .sb-line  { background-size: 200% 100%; animation: sbLine 7s linear infinite; }
 
     @media (prefers-reduced-motion: reduce) {
-        .sb-item,.sb-fade,.sb-pop,.sb-ping,.sb-bar,.sb-spin,.sb-glow,.sb-line { animation: none !important; }
+        .sb-item,.sb-fade,.sb-pop,.sb-ping,.sb-bar,.sb-spin { animation: none !important; }
     }
 `;
 
@@ -319,7 +293,7 @@ const STYLES = `
 function IconBox({ type, active, small = false }) {
     return (
         <span
-            className={`flex shrink-0 items-center justify-center transition-all duration-300 ${
+            className={`flex shrink-0 items-center justify-center transition-[transform,background-color,color] duration-200 ${
                 small ? 'h-8 w-8 rounded-lg' : 'h-9 w-9 rounded-[10px]'
             } ${
                 active
@@ -332,12 +306,14 @@ function IconBox({ type, active, small = false }) {
     );
 }
 
-function NavRow({ item, active, onClose, style, animate = '', small = false, tabIndex }) {
+// memo: baris menu tidak dirender ulang kalau props-nya tidak berubah
+// (delayMs berupa angka, bukan object style, supaya memo bisa bekerja)
+const NavRow = React.memo(function NavRow({ item, active, onClose, delayMs, animate = '', small = false, tabIndex }) {
     return (
         <Link
             href={item.href}
             onClick={onClose}
-            style={style}
+            style={delayMs != null ? { animationDelay: `${delayMs}ms` } : undefined}
             tabIndex={tabIndex}
             aria-current={active ? 'page' : undefined}
             className={`${animate} group relative flex min-w-0 flex-1 items-center gap-3 rounded-xl outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
@@ -371,7 +347,7 @@ function NavRow({ item, active, onClose, style, animate = '', small = false, tab
 
             <Icon
                 type="chevron"
-                className={`h-4 w-4 shrink-0 transition-all duration-200 ${
+                className={`h-4 w-4 shrink-0 transition-[transform,opacity,color] duration-200 ${
                     active
                         ? 'text-sky-300'
                         : '-translate-x-1 text-slate-400 opacity-0 group-hover:translate-x-0 group-hover:opacity-100'
@@ -379,7 +355,7 @@ function NavRow({ item, active, onClose, style, animate = '', small = false, tab
             />
         </Link>
     );
-}
+});
 
 /* ------------------------------------------------------------------
 | SIDEBAR (satu komponen untuk semua role)
@@ -441,9 +417,9 @@ export default function Sidebar({ open, onClose }) {
         );
     };
 
-    /* ---------- animasi stagger ---------- */
+    /* ---------- animasi stagger (hanya saat sidebar terbuka) ---------- */
     let urutan = 0;
-    const delay = () => ({ animationDelay: `${80 + urutan++ * 35}ms` });
+    const delay = () => 80 + urutan++ * 35;
     const anim = open ? 'sb-item' : '';
 
     const inisial = (user?.name ?? 'U').trim().charAt(0).toUpperCase();
@@ -452,12 +428,12 @@ export default function Sidebar({ open, onClose }) {
         <>
             <style>{STYLES}</style>
 
-            {/* BACKDROP */}
+            {/* BACKDROP (tanpa backdrop-blur: blur seluruh layar sangat berat) */}
             <div
                 onClick={onClose}
                 aria-hidden="true"
-                className={`fixed inset-0 z-[90] cursor-pointer bg-slate-950/50 backdrop-blur-[3px] transition-opacity duration-300 ${
-                    open ? 'opacity-100' : 'pointer-events-none opacity-0'
+                className={`fixed inset-0 z-[90] cursor-pointer bg-slate-950/60 transition-opacity duration-300 ${
+                    open ? 'visible opacity-100' : 'invisible opacity-0'
                 }`}
             />
 
@@ -465,13 +441,16 @@ export default function Sidebar({ open, onClose }) {
             <aside
                 aria-label="Menu navigasi"
                 aria-hidden={!open}
-                className={`fixed left-0 top-0 z-[100] flex h-screen w-[296px] max-w-[88vw] flex-col overflow-hidden bg-[#0b1224] text-white shadow-[0_0_80px_rgba(2,6,23,0.55)] transition-[transform,visibility] duration-300 ease-[cubic-bezier(.22,1,.36,1)] ${
+                className={`fixed left-0 top-0 z-[100] flex h-screen w-[296px] max-w-[88vw] transform-gpu flex-col overflow-hidden bg-[#0b1224] text-white shadow-xl shadow-black/40 transition-[transform,visibility] duration-300 ease-[cubic-bezier(.22,1,.36,1)] ${
                     open ? 'visible translate-x-0' : 'invisible -translate-x-full'
                 }`}
             >
-                {/* dekorasi tipis */}
-                <div className="sb-line absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-sky-400 via-indigo-400 via-violet-400 to-sky-400" />
-                <div className="sb-glow pointer-events-none absolute -left-24 -top-32 h-72 w-72 rounded-full bg-sky-500/15 blur-[90px]" />
+                {/* dekorasi statis (tanpa blur & tanpa animasi) */}
+                <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-sky-400 via-indigo-400 to-violet-400" />
+                <div
+                    className="pointer-events-none absolute -left-24 -top-32 h-72 w-72 rounded-full"
+                    style={{ background: 'radial-gradient(closest-side, rgba(14,165,233,0.15), transparent)' }}
+                />
 
                 {/* HEADER */}
                 <div className="relative flex items-center justify-between gap-3 px-5 pb-4 pt-6">
@@ -481,9 +460,7 @@ export default function Sidebar({ open, onClose }) {
                         </div>
 
                         <div className="min-w-0">
-                            <h2 className="truncate text-sm font-bold tracking-tight">
-                                MMS
-                            </h2>
+                            <h2 className="truncate text-sm font-bold tracking-tight">MMS</h2>
                             <p className="mt-0.5 truncate text-[11px] font-medium text-slate-400">
                                 Maintenance Management System
                             </p>
@@ -495,14 +472,14 @@ export default function Sidebar({ open, onClose }) {
                         onClick={onClose}
                         title="Tutup"
                         aria-label="Tutup menu"
-                        className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/[0.06] text-white/70 outline-none transition-all duration-200 hover:rotate-90 hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400/60 active:scale-95"
+                        className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/[0.06] text-white/70 outline-none transition-[transform,background-color,color] duration-200 hover:rotate-90 hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400/60 active:scale-95"
                     >
                         <Icon type="close" className="h-5 w-5" />
                     </button>
                 </div>
 
                 {/* MENU */}
-                <nav className="relative flex-1 space-y-5 overflow-y-auto px-3 pb-4 pt-2 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.15)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/15">
+                <nav className="relative flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 pb-4 pt-2 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.15)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/15">
                     {groups.map((grup) => (
                         <div key={grup.judul}>
                             <div className="mb-2 flex items-center gap-3 px-3">
@@ -531,7 +508,7 @@ export default function Sidebar({ open, onClose }) {
                                                         active={parentActive}
                                                         onClose={onClose}
                                                         animate={anim}
-                                                        style={delay()}
+                                                        delayMs={delay()}
                                                     />
 
                                                     <button
@@ -539,7 +516,7 @@ export default function Sidebar({ open, onClose }) {
                                                         onClick={() => toggle(item.key)}
                                                         aria-label={submenuOpen ? 'Tutup submenu' : 'Buka submenu'}
                                                         aria-expanded={submenuOpen}
-                                                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-white/[0.06] text-slate-300 outline-none transition hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400/60 active:scale-90"
+                                                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-white/[0.06] text-slate-300 outline-none transition-[transform,background-color,color] hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400/60 active:scale-90"
                                                     >
                                                         <Icon
                                                             type="chevronDown"
@@ -584,7 +561,7 @@ export default function Sidebar({ open, onClose }) {
                                                 item={item}
                                                 active={active}
                                                 onClose={onClose}
-                                                style={delay()}
+                                                delayMs={delay()}
                                                 animate={anim}
                                             />
                                         </div>
@@ -615,7 +592,7 @@ export default function Sidebar({ open, onClose }) {
                             onClick={() => setShowLogoutModal(true)}
                             title="Logout"
                             aria-label="Logout"
-                            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-red-500/15 text-red-200 outline-none transition-all duration-200 hover:-translate-y-0.5 hover:bg-red-500 hover:text-white hover:shadow-lg hover:shadow-red-950/40 focus-visible:ring-2 focus-visible:ring-red-300 active:translate-y-0"
+                            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-red-500/15 text-red-200 outline-none transition-[transform,background-color,color,box-shadow] duration-200 hover:-translate-y-0.5 hover:bg-red-500 hover:text-white hover:shadow-lg hover:shadow-red-950/40 focus-visible:ring-2 focus-visible:ring-red-300 active:translate-y-0"
                         >
                             <Icon type="logout" className="h-5 w-5" />
                         </button>
@@ -623,10 +600,10 @@ export default function Sidebar({ open, onClose }) {
                 </div>
             </aside>
 
-            {/* MODAL LOGOUT */}
+            {/* MODAL LOGOUT (tanpa backdrop-blur) */}
             {showLogoutModal && (
                 <div
-                    className="sb-fade fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-slate-950/50 px-4 py-6 backdrop-blur-sm"
+                    className="sb-fade fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-slate-950/60 px-4 py-6"
                     onMouseDown={(e) => {
                         if (e.target === e.currentTarget && !loggingOut) setShowLogoutModal(false);
                     }}
@@ -664,7 +641,7 @@ export default function Sidebar({ open, onClose }) {
                                 onClick={() => setShowLogoutModal(false)}
                                 disabled={loggingOut}
                                 autoFocus
-                                className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
+                                className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition-[transform,background-color] hover:bg-slate-100 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 Batal
                             </button>
@@ -673,7 +650,7 @@ export default function Sidebar({ open, onClose }) {
                                 type="button"
                                 onClick={logout}
                                 disabled={loggingOut}
-                                className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-red-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0"
+                                className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-red-500/30 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0"
                             >
                                 {loggingOut && (
                                     <span className="sb-spin h-4 w-4 rounded-full border-2 border-white/40 border-t-white" />

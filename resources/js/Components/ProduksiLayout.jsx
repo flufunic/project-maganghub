@@ -15,6 +15,24 @@ const BADGE = {
     closed: 'bg-emerald-100 text-emerald-800 border-emerald-200',
 };
 
+/** Jeda antar pengecekan notifikasi (ms). Sebelumnya 10000. */
+const JEDA_POLLING = 30000;
+
+/**
+ * Background statis (tanpa blur dan tanpa animasi): beberapa radial-gradient + titik-titik.
+ * Jauh lebih ringan daripada lingkaran blur besar yang bergerak terus.
+ */
+const BACKGROUND_STATIS = {
+    backgroundColor: '#f8fafc',
+    backgroundImage: [
+        'radial-gradient(640px circle at 0% 0%, rgba(147,197,253,.38), transparent 62%)',
+        'radial-gradient(680px circle at 100% 18%, rgba(165,180,252,.30), transparent 62%)',
+        'radial-gradient(640px circle at 30% 100%, rgba(125,211,252,.28), transparent 62%)',
+        'radial-gradient(rgba(100,116,139,.13) 1px, transparent 1px)',
+    ].join(', '),
+    backgroundSize: '100% 100%, 100% 100%, 100% 100%, 22px 22px',
+};
+
 export function StatusBadge({ status, label }) {
     return (
         <span
@@ -150,7 +168,8 @@ export default function ProduksiLayout({
     }, [isMtc]);
 
     // ========================================
-    // POLLING NOTIFIKASI SETIAP 10 DETIK
+    // POLLING NOTIFIKASI
+    // Hanya saat tab browser terlihat, dan tidak saat halaman sedang di-scroll aktif.
     // ========================================
 
     useEffect(() => {
@@ -171,7 +190,9 @@ export default function ProduksiLayout({
             });
         };
 
-        const interval = setInterval(cekNotifikasi, 10000);
+        const interval = setInterval(() => {
+            if (document.visibilityState === 'visible') cekNotifikasi();
+        }, JEDA_POLLING);
 
         const handleVisibilityChange = () => {
             if (document.visibilityState === 'visible') cekNotifikasi();
@@ -242,9 +263,6 @@ export default function ProduksiLayout({
             {isPimpinanMtc && <SidebarMtcPimpinan open={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
 
             <style>{`
-                @keyframes rrfGradient { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
-                @keyframes rrfFloat { 0%, 100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(30px,-25px,0) scale(1.08); } }
-                @keyframes rrfFloatReverse { 0%, 100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(-30px,25px,0) scale(1.1); } }
                 @keyframes rrfFadeIn { from { opacity: 0; } to { opacity: 1; } }
                 @keyframes rrfRiseIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
                 @keyframes rrfPopIn { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
@@ -280,9 +298,6 @@ export default function ProduksiLayout({
                 .rrf-icon-pop { animation: rrfIconPop .5s .1s cubic-bezier(.22,1,.36,1) both; }
                 .rrf-shimmer { background-size: 200% 100%; animation: rrfShimmer 6s linear infinite; }
 
-                .rrf-gradient { background-size: 250% 250%; animation: rrfGradient 20s ease infinite; }
-                .rrf-float { animation: rrfFloat 14s ease-in-out infinite; }
-                .rrf-float-reverse { animation: rrfFloatReverse 17s ease-in-out infinite; }
                 .rrf-bell-shake { animation: rrfBellShake 1.1s ease-in-out infinite; transform-origin: 50% 15%; }
                 .rrf-notification-pulse { animation: rrfNotificationPulse 1.8s ease-out infinite; }
                 .rrf-badge-pop { animation: rrfBadgePop .45s ease-out both, rrfBadgePulse 1.5s ease-in-out .5s infinite; }
@@ -293,7 +308,7 @@ export default function ProduksiLayout({
                 .rrf-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,.55); }
 
                 @media (prefers-reduced-motion: reduce) {
-                    .rrf-gradient, .rrf-float, .rrf-float-reverse, .rrf-rise, .rrf-enter, .rrf-fade, .rrf-pop,
+                    .rrf-rise, .rrf-enter, .rrf-fade, .rrf-pop,
                     .rrf-drop, .rrf-slide-down, .rrf-icon-pop, .rrf-shimmer, .rrf-bell-shake,
                     .rrf-notification-pulse, .rrf-badge-pop { animation: none !important; }
                 }
@@ -302,25 +317,11 @@ export default function ProduksiLayout({
             <FlashToast />
 
             <div className="relative flex min-h-screen flex-col overflow-x-clip text-slate-800">
-                {/* BACKGROUND */}
-                <div className="pointer-events-none fixed inset-0 -z-20 overflow-hidden">
-                    <div className="absolute inset-0 bg-slate-50" />
-                    <div className="rrf-float absolute -left-32 -top-24 h-[420px] w-[420px] rounded-full bg-blue-300/25 blur-[110px]" />
-                    <div className="rrf-float-reverse absolute -right-32 top-[15%] h-[460px] w-[460px] rounded-full bg-indigo-300/20 blur-[120px]" />
-                    <div className="rrf-float absolute bottom-[-180px] left-[30%] h-[440px] w-[440px] rounded-full bg-sky-300/20 blur-[110px]" />
-                    <div
-                        className="absolute inset-0 opacity-[0.3]"
-                        style={{
-                            backgroundImage: 'radial-gradient(rgba(100,116,139,.22) 1px, transparent 1px)',
-                            backgroundSize: '22px 22px',
-                            maskImage: 'linear-gradient(to bottom, black, transparent 65%)',
-                            WebkitMaskImage: 'linear-gradient(to bottom, black, transparent 65%)',
-                        }}
-                    />
-                </div>
+                {/* BACKGROUND (statis, satu lapisan) */}
+                <div className="pointer-events-none fixed inset-0 -z-20" style={BACKGROUND_STATIS} />
 
                 {/* HEADER (tanpa backdrop-blur agar elemen fixed di dalamnya tidak terkurung) */}
-                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-lg shadow-slate-950/20">
+                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-md shadow-slate-950/20">
                     <div className="mx-auto flex w-full max-w-[1500px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
                         {/* BRAND */}
                         <div className="flex min-w-0 items-center gap-3">
@@ -466,7 +467,8 @@ export default function ProduksiLayout({
                         </div>
                     </div>
 
-                    <div className="rrf-gradient h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 via-cyan-300 to-blue-400" />
+                    {/* garis aksen statis (dulu bergerak terus, bikin header digambar ulang tiap frame) */}
+                    <div className="h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 via-cyan-300 to-blue-400" />
                 </header>
 
                 {/* MAIN */}
@@ -475,7 +477,7 @@ export default function ProduksiLayout({
                 </main>
 
                 {/* FOOTER */}
-                <footer className="mt-auto border-t border-slate-200/70 bg-white/70 backdrop-blur-xl">
+                <footer className="mt-auto border-t border-slate-200/70 bg-white/80">
                     <div className="mx-auto flex max-w-[1500px] items-center justify-center px-5 py-3 sm:px-6 lg:px-8">
                         <p className="text-xs font-medium text-slate-400">© {new Date().getFullYear()} Repair Request Form</p>
                     </div>

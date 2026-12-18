@@ -12,6 +12,20 @@ const inputCls = 'h-10 w-32 rounded-xl border border-slate-200 bg-slate-50 px-3 
 
 const angka = (n) => Number(n ?? 0).toLocaleString('id-ID');
 
+/** Jumlah hari kerja dalam sebulan: Senin sampai Jumat (Sabtu dan Minggu libur). */
+const hariKerja = (tahun, bulan) => {
+    const n = new Date(Number(tahun), Number(bulan), 0).getDate();
+    let k = 0;
+
+    for (let d = 1; d <= n; d++) {
+        const w = new Date(Number(tahun), Number(bulan) - 1, d).getDay();
+
+        if (w !== 0 && w !== 6) k++;
+    }
+
+    return k;
+};
+
 function KonfirmasiModal({ open, judul, pesan, loading, onYa, onBatal }) {
     useEffect(() => {
         if (!open) return undefined;
@@ -41,8 +55,11 @@ function KonfirmasiModal({ open, judul, pesan, loading, onYa, onBatal }) {
     );
 }
 
-function FormTarget({ filters, baris, hariBulan, bisaEdit }) {
+function FormTarget({ filters, baris, bisaEdit }) {
     const [konfirmasi, setKonfirmasi] = useState(false);
+
+    // hari kerja bulan ini (Sabtu dan Minggu libur), dipakai untuk total target sebulan
+    const hk = hariKerja(filters.tahun, filters.bulan);
 
     // Satu angka per zona. Data lama yang awal != akhir ditampilkan rata-ratanya.
     const form = useForm({
@@ -74,8 +91,8 @@ function FormTarget({ filters, baris, hariBulan, bisaEdit }) {
             <div className="border-b border-slate-100 px-4 py-4 sm:px-5">
                 <h2 className="text-base font-bold tracking-tight text-slate-900">Target downtime {BULAN[filters.bulan - 1]} {filters.tahun}</h2>
                 <p className="mt-1 text-xs leading-5 text-slate-500">
-                    Isi batas downtime <b>per hari</b> (menit) untuk tiap zona. Hari yang melebihi angka ini diberi warna merah di laporan.
-                    Total target sebulan dihitung otomatis. Kosongkan untuk menghapus target zona itu.
+                    Isi batas downtime <b>per hari kerja</b> (menit) untuk tiap zona. Hari yang melebihi angka ini diberi warna merah di laporan.
+                    Total target sebulan dihitung otomatis dari hari kerja (Senin sampai Jumat, Sabtu dan Minggu libur). Kosongkan untuk menghapus target zona itu.
                 </p>
             </div>
 
@@ -88,12 +105,12 @@ function FormTarget({ filters, baris, hariBulan, bisaEdit }) {
                             <p className="text-sm font-bold text-slate-800">Zona {b.zona} <span className="font-medium text-slate-400">- {b.divisi}</span></p>
 
                             <label className="text-[11px] font-medium text-slate-500">
-                                Target per hari (menit)
+                                Target per hari kerja (menit)
                                 <input type="number" min="0" value={v} onChange={(e) => ubah(i, e.target.value)} disabled={!bisaEdit} className={`${inputCls} mt-1 block`} />
                             </label>
 
                             <p className="text-xs text-slate-500">
-                                {v === '' ? <span className="text-slate-400">Belum ada target.</span> : <>Total sebulan ({hariBulan} hari): <b className="text-slate-700">{angka(Number(v) * hariBulan)} menit</b></>}
+                                {v === '' ? <span className="text-slate-400">Belum ada target.</span> : <>Total sebulan ({hk} hari kerja): <b className="text-slate-700">{angka(Number(v) * hk)} menit</b></>}
                             </p>
                         </div>
                     );
@@ -130,7 +147,7 @@ export default function Target(props) {
                         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg shadow-blue-500/30"><TargetIcon className="h-5 w-5" /></div>
                         <div>
                             <h1 className="text-lg font-bold tracking-tight text-slate-900">Target Repair</h1>
-                            <p className="mt-0.5 text-xs text-slate-500">Target downtime per hari tiap zona, jadi pembanding di Laporan Problem Mesin.</p>
+                            <p className="mt-0.5 text-xs text-slate-500">Target downtime per hari kerja tiap zona, jadi pembanding di Laporan Problem Mesin.</p>
                         </div>
                     </div>
 

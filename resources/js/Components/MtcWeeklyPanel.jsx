@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, router } from '@inertiajs/react';
-import { AlertTriangle, ClipboardList, Plus, Printer, Save, Settings, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ClipboardList, Plus, Save, Trash2, X } from 'lucide-react';
 
 import { angka, desimal } from './GrafikMtc';
 
@@ -14,6 +14,7 @@ const btnKecil = 'inline-flex cursor-pointer items-center gap-1 rounded-lg borde
 
 const persen = (n) => (n === null || n === undefined ? '-' : `${desimal(n)}%`);
 const rupiah = (n) => `Rp ${angka(n)}`;
+const desimalAman = (n) => (n === null || n === undefined ? '-' : desimal(n));
 
 const Th = ({ children, className = '' }) => (
     <th className={`whitespace-nowrap border-b border-white/10 bg-[#0b1a4d] px-3 py-3 text-left text-xs font-semibold text-white/90 ${className}`}>{children}</th>
@@ -27,6 +28,60 @@ const Field = ({ label, children }) => (
         {children}
     </label>
 );
+
+/** Modal "Apakah yakin ingin menyimpan?" */
+function KonfirmasiSimpan({ open, judul, pesan, loading, onYa, onBatal }) {
+    useEffect(() => {
+        if (!open) return undefined;
+
+        const onKey = (e) => {
+            if (e.key === 'Escape' && !loading) onBatal();
+        };
+
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [open, loading, onBatal]);
+
+    if (!open) return null;
+
+    return (
+        <div
+            className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-slate-950/50 px-4 py-6 backdrop-blur-sm"
+            onMouseDown={(e) => e.target === e.currentTarget && !loading && onBatal()}
+        >
+            <div role="alertdialog" aria-modal="true" className="w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-2xl shadow-slate-950/30">
+                <div className="px-6 pb-5 pt-8 text-center">
+                    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg shadow-blue-300/50">
+                        <AlertTriangle className="h-7 w-7" />
+                    </div>
+                    <h3 className="mt-5 text-lg font-bold tracking-tight text-slate-900">{judul}</h3>
+                    <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-slate-500">{pesan}</p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 border-t border-slate-100 bg-slate-50 px-6 py-4">
+                    <button
+                        type="button"
+                        autoFocus
+                        onClick={onBatal}
+                        disabled={loading}
+                        className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        onClick={onYa}
+                        disabled={loading}
+                        className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition disabled:cursor-not-allowed disabled:opacity-70"
+                    >
+                        {loading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
+                        {loading ? 'Menyimpan...' : 'Ya, simpan'}
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}
 
 /* ---------- TAB RESUME: satu tabel berisi semua angka ---------- */
 
@@ -51,8 +106,10 @@ function TabelResume({ kolom, grup }) {
                                     <Td className="font-semibold text-slate-700">{b.label}</Td>
                                     {kolom.map((k) => {
                                         const v = b.nilai(k.d);
-                                        const ada = b.target != null && v != null;
-                                        const buruk = ada && (b.baik === 'max' ? v < b.target : v > b.target);
+                                        // target boleh angka tetap atau fungsi (mis. target MTBF beda tiap minggu)
+                                        const tg = typeof b.target === 'function' ? b.target(k.d) : b.target;
+                                        const ada = tg != null && v != null;
+                                        const buruk = ada && (b.baik === 'max' ? v < tg : v > tg);
 
                                         return (
                                             <Td key={k.label} className={`text-center ${ada ? (buruk ? 'bg-rose-50 font-bold text-rose-600' : 'bg-emerald-50 font-bold text-emerald-700') : ''}`}>
@@ -103,8 +160,16 @@ function Resume({ laporan, kategori }) {
                         judul: 'MTTR & MTBF',
                         baris: [
                             { label: 'Frekuensi problem', nilai: (d) => d.frekuensi },
-                            { label: 'MTTR (menit / kejadian)', nilai: (d) => d.mttr, fmt: desimal, target: setting.target_mttr, baik: 'min' },
-                            { label: 'MTBF (jam)', nilai: (d) => (d.mtbf === null ? null : d.mtbf / 60), fmt: desimal },
+                            { label: 'MTTR semua zona (menit / kejadian)', nilai: (d) => d.mttr, fmt: desimal, target: setting.target_mttr, baik: 'min' },
+                            ...laporan.lantai.zona_list.map((z) => ({
+                                label: `MTTR ${z.divisi} (menit)`,
+                                nilai: (d) => d.zona_mttr?.[z.kode] ?? null,
+                                fmt: desimalAman,
+                                target: setting.target_mttr,
+                                baik: 'min',
+                            })),
+                            { label: 'MTBF (menit)', nilai: (d) => d.mtbf, fmt: desimalAman, target: (d) => d.target_mtbf, baik: 'max' },
+                            { label: 'Target MTBF (menit) = waktu normal x hari kerja', nilai: (d) => d.target_mtbf, fmt: desimalAman },
                         ],
                     },
                     {
@@ -146,8 +211,9 @@ function Resume({ laporan, kategori }) {
             )}
 
             <p className="text-[11px] leading-5 text-slate-400">
-                W1 = tgl 1-7, W2 = 8-14, W3 = 15-21, W4 = 22-28, W5 = 29 dst. Sel merah = melenceng dari target. MTBF = (mesin x hari kerja x waktu normal - downtime) / frekuensi.
+               W1 = tgl 1-7, W2 = 8-14, W3 = 15-21, W4 = 22-28, W5 = 29 dst. Sel merah = melenceng dari target. MTBF (menit) = (waktu normal x hari kerja - downtime) / frekuensi; tanpa kerusakan = target.
             </p>
+
         </div>
     );
 }
@@ -167,6 +233,7 @@ function Catatan({ laporan, kategori, bisaEdit, peran }) {
                 kendala_mttr: w.catatan?.kendala_mttr ?? '',
                 penanganan: w.catatan?.penanganan ?? '',
                 ot: w.cost_overtime ?? 0,
+                sp: w.cost_spare_manual ?? '',
             }]),
         ),
     );
@@ -175,6 +242,7 @@ function Catatan({ laporan, kategori, bisaEdit, peran }) {
     const [advice, setAdvice] = useState(c.advice ?? '');
     const [follow, setFollow] = useState(c.follow_up ?? '');
     const [lagi, setLagi] = useState(false);
+    const [konfirmasi, setKonfirmasi] = useState(false);
 
     const ubahMg = (w, k, v) => setMg((p) => ({ ...p, [w]: { ...p[w], [k]: v } }));
     const ubahPlan = (i, patch) => setPlan((p) => p.map((r, n) => (n === i ? { ...r, ...patch } : r)));
@@ -191,7 +259,7 @@ function Catatan({ laporan, kategori, bisaEdit, peran }) {
             for (const w of laporan.minggu) {
                 const m = mg[w.minggu];
 
-                await kirim({ minggu: w.minggu, cost_overtime: Number(m.ot) || 0, data: { komentar_mesin: m.komentar_mesin, kendala_mttr: m.kendala_mttr, penanganan: m.penanganan } });
+                await kirim({ minggu: w.minggu, cost_overtime: Number(m.ot) || 0, cost_spare: m.sp === '' ? null : Number(m.sp), data: { komentar_mesin: m.komentar_mesin, kendala_mttr: m.kendala_mttr, penanganan: m.penanganan } });
             }
 
             await kirim({
@@ -248,6 +316,17 @@ function Catatan({ laporan, kategori, bisaEdit, peran }) {
                                 </Field>
                                 <Field label="Cost overtime (Rp)">
                                     <input type="number" min="0" className={inputCls} value={mg[w.minggu].ot} disabled={!bisaEdit} onChange={(e) => ubahMg(w.minggu, 'ot', e.target.value)} />
+                                </Field>
+                                <Field label="Cost spare part (Rp)">
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        className={inputCls}
+                                        value={mg[w.minggu].sp}
+                                        disabled={!bisaEdit}
+                                        placeholder="Kosong = otomatis dari harga part di RRF"
+                                        onChange={(e) => ubahMg(w.minggu, 'sp', e.target.value)}
+                                    />
                                 </Field>
                             </div>
                         </article>
@@ -346,35 +425,81 @@ function Catatan({ laporan, kategori, bisaEdit, peran }) {
             </details>
 
             <div className="sticky bottom-3 z-20 flex justify-end">
-                <button type="button" onClick={simpanSemua} disabled={lagi} className={`${btnBiru} h-11 px-6 shadow-lg shadow-blue-500/30`}>
+                <button type="button" onClick={() => setKonfirmasi(true)} disabled={lagi} className={`${btnBiru} h-11 px-6 shadow-lg shadow-blue-500/30`}>
                     <Save className="h-4 w-4" /> {lagi ? 'Menyimpan...' : 'Simpan semua catatan'}
                 </button>
             </div>
+
+            <KonfirmasiSimpan
+                open={konfirmasi}
+                judul="Apakah yakin ingin menyimpan?"
+                pesan={
+                    bisaEdit
+                        ? `Semua catatan ${BULAN[periode.bulan - 1]} ${periode.tahun} untuk ${laporan.lantai.label} akan disimpan. Pastikan isinya sudah benar.`
+                        : 'Advice pimpinan akan disimpan.'
+                }
+                loading={lagi}
+                onYa={async () => {
+                    await simpanSemua();
+                    setKonfirmasi(false);
+                }}
+                onBatal={() => setKonfirmasi(false)}
+            />
         </div>
     );
 }
 
-/* ---------- PENGATURAN (jendela kecil) ---------- */
+/* ---------- PENGATURAN (jendela kecil, dibuka dari tombol "Atur" di header halaman Laporan) ---------- */
 
-function Pengaturan({ laporan, onTutup }) {
+export function Pengaturan({ laporan, onTutup }) {
     const s = laporan.setting;
     const [f, setF] = useState({ plant: s.plant, jumlah_mesin: s.jumlah_mesin, waktu_normal: s.waktu_normal, target_eff_mesin: s.target_eff_mesin, target_eff_waktu: s.target_eff_waktu, target_mttr: s.target_mttr });
     const [libur, setLibur] = useState(laporan.hariKalender.filter((h) => h.libur).map((h) => h.tgl));
     const ubah = (k, v) => setF((p) => ({ ...p, [k]: v }));
+    const [yakin, setYakin] = useState(false);
+    const [proses, setProses] = useState(false);
+
+    const kirim = () => {
+    setProses(true);
+    router.post('/mtc/laporan/weekly/setting', { ...laporan.periode, ...f, hari_libur: libur }, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: onTutup,
+        onFinish: () => { setProses(false); setYakin(false); },
+    });
+    };
 
     return (
         <div className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-slate-950/50 px-4 py-6 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onTutup()}>
             <div className="w-full max-w-2xl rounded-3xl bg-white p-5 shadow-2xl">
+                {yakin && (
+                    <div className="fixed inset-0 z-[210] flex items-center justify-center bg-slate-950/50 px-4">
+                        <div role="alertdialog" aria-modal="true" className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
+                            <h3 className="text-base font-bold text-slate-900">Apakah yakin ingin menyimpan?</h3>
+                            <p className="mt-2 text-xs text-slate-500">Perubahan hari libur dan target akan memengaruhi perhitungan bulan ini untuk {laporan.lantai.label}.</p>
+                            <div className="mt-5 grid grid-cols-2 gap-3">
+                                <button type="button" autoFocus onClick={() => setYakin(false)} disabled={proses}
+                                    className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+                                    Batal
+                                </button>
+                                <button type="button" onClick={kirim} disabled={proses}
+                                    className="cursor-pointer rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
+                                    {proses ? 'Menyimpan...' : 'Ya, simpan'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
                 <div className="flex items-center justify-between">
-                    <h2 className="text-base font-bold text-slate-900">Pengaturan {BULAN[laporan.periode.bulan - 1]} {laporan.periode.tahun} · {laporan.lantai.label}</h2>
-                    <button type="button" onClick={onTutup} className="cursor-pointer text-slate-400 hover:text-slate-600" aria-label="Tutup"><X className="h-5 w-5" /></button>
+                    <h3 className="text-sm font-bold text-slate-900">Pengaturan · {laporan.lantai.label}</h3>
+                    <button type="button" onClick={onTutup} className="cursor-pointer text-slate-400 hover:text-slate-700" aria-label="Tutup"><X className="h-4 w-4" /></button>
                 </div>
 
                 <div className="mt-4 grid gap-3 md:grid-cols-3">
                     <Field label="Plant"><input className={inputCls} value={f.plant} onChange={(e) => ubah('plant', e.target.value)} /></Field>
                     <Field label="Jumlah mesin">
-                        <input type="number" className={inputCls} value={f.jumlah_mesin} onChange={(e) => ubah('jumlah_mesin', e.target.value)} />
-                        {s.mesin_zona != null && <span className="mt-1 block text-[11px] text-slate-400">Menu Zona &amp; Mesin: {angka(s.mesin_zona)}</span>}
+                        <input type="number" className={inputCls} value={f.jumlah_mesin} disabled={s.mesin_zona != null} onChange={(e) => ubah('jumlah_mesin', e.target.value)} />
+                        {s.mesin_zona != null && <span className="mt-1 block text-[11px] text-slate-400">Otomatis: total mesin {laporan.lantai.label}</span>}
                     </Field>
                     <Field label="Waktu normal / hari (menit)"><input type="number" className={inputCls} value={f.waktu_normal} onChange={(e) => ubah('waktu_normal', e.target.value)} /></Field>
                     <Field label="Target eff mesin (%)"><input type="number" step="0.01" className={inputCls} value={f.target_eff_mesin} onChange={(e) => ubah('target_eff_mesin', e.target.value)} /></Field>
@@ -392,7 +517,7 @@ function Pengaturan({ laporan, onTutup }) {
                 </div>
 
                 <div className="mt-5 flex justify-end">
-                    <button type="button" className={btnBiru} onClick={() => router.post('/mtc/laporan/weekly/setting', { ...laporan.periode, ...f, hari_libur: libur }, { preserveScroll: true, preserveState: true, onSuccess: onTutup })}>
+                    <button type="button" className={btnBiru} onClick={() => setYakin(true)}>
                         <Save className="h-3.5 w-3.5" /> Simpan pengaturan
                     </button>
                 </div>
@@ -402,73 +527,75 @@ function Pengaturan({ laporan, onTutup }) {
 }
 
 /* ---------- PANEL (dipakai di tab Weekly pada Laporan Problem Mesin) ---------- */
+/* Tombol Atur & Cetak ada di header halaman Laporan (Index.jsx), bukan di panel ini. */
 
-export default function WeeklyPanel({ laporan, bisaEdit, peran, kategori = [], tampilPeringatan = true }) {
-    const [tab, setTab] = useState('resume');
-    const [atur, setAtur] = useState(false);
+function RingkasMinggu({ laporan }) {
+    const { minggu, bulan } = laporan;
+    const baris = [...minggu.map((w) => [`Minggu ${w.minggu} (tgl ${w.dari}-${w.sampai})`, w]), ['Total sebulan', bulan]];
+
+    return (
+        <div className="overflow-x-auto p-4">
+            <table className="w-full min-w-[640px] border-separate border-spacing-0">
+                <thead>
+                    <tr>{['Periode', 'Kejadian', 'Downtime (mnt)', 'Eff mesin', 'Eff waktu', 'MTTR (mnt)', 'MTBF (mnt)'].map((h) => <Th key={h}>{h}</Th>)}</tr>
+                </thead>
+                <tbody>
+                    {baris.map(([label, d]) => (
+                        <tr key={label}>
+                            <Td className="font-semibold text-slate-700">{label}</Td>
+                            <Td>{angka(d.frekuensi)}</Td>
+                            <Td>{angka(d.downtime)}</Td>
+                            <Td>{persen(d.eff_mesin)}</Td>
+                            <Td>{persen(d.eff_waktu)}</Td>
+                            <Td>{d.frekuensi ? desimal(d.mttr) : '-'}</Td>
+                            <Td>{desimalAman(d.mtbf)}</Td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+export default function WeeklyPanel({ laporan, bisaEdit, peran, kategori = [] }) {
+    const [tab, setTab] = useState('ringkas');
     const { periode, bulan, setting } = laporan;
-    const kunci = `${periode.tahun}-${periode.bulan}-${periode.lantai}`;
+    const ada = bulan.frekuensi > 0;
+
+    const kartu = [
+        ['Efektifitas mesin', 'Mesin yang tidak kena problem', persen(bulan.eff_mesin), `minimal ${persen(setting.target_eff_mesin)}`, bulan.eff_mesin >= setting.target_eff_mesin],
+        ['Efektifitas waktu', 'Waktu kerja yang tidak terbuang', persen(bulan.eff_waktu), `minimal ${persen(setting.target_eff_waktu)}`, bulan.eff_waktu >= setting.target_eff_waktu],
+        ['MTTR', 'Rata-rata lama perbaikan', ada ? `${desimal(bulan.mttr)} mnt` : '-', `maksimal ${desimal(setting.target_mttr)} mnt`, bulan.mttr <= setting.target_mttr],
+        ['MTBF', 'Rata-rata jarak antar kerusakan', bulan.mtbf === null ? '-' : `${desimal(bulan.mtbf)} mnt`, `minimal ${desimal(bulan.target_mtbf)} mnt`, bulan.mtbf >= bulan.target_mtbf],
+    ];
 
     return (
         <div className="space-y-4 p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><ClipboardList className="h-5 w-5" /></span>
-                    <div>
-                        <h2 className="text-sm font-bold text-slate-900">Weekly Report Maintenance · {laporan.lantai.label}</h2>
-                        <p className="text-[11px] text-slate-500">{setting.jumlah_mesin} mesin · {BULAN[periode.bulan - 1]} {periode.tahun} · {laporan.lantai.zona}</p>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-2 print:hidden">
-                    {bisaEdit && (
-                        <button type="button" onClick={() => setAtur(true)} title="Pengaturan" className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"><Settings className="h-4 w-4" /></button>
-                    )}
-                    <button type="button" onClick={() => window.print()} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-4 w-4" /> Cetak</button>
-                </div>
-            </div>
-
-            {!setting.tersimpan && (
-                <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 print:hidden">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <p>Bulan ini belum punya pengaturan sendiri (memakai nilai bulan sebelumnya). Buka ikon gear lalu Simpan untuk mengunci.</p>
-                </div>
-            )}
-
-            {tampilPeringatan && laporan.lantai.tanpa_zona > 0 && (
-                <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <p>{laporan.lantai.tanpa_zona} RRF bulan ini belum terpetakan ke zona sehingga tidak masuk hitungan. Cek nama line di menu Zona &amp; Mesin.</p>
-                </div>
-            )}
+            <p className="text-xs text-slate-500">{setting.jumlah_mesin} mesin · {BULAN[periode.bulan - 1]} {periode.tahun} · {angka(bulan.frekuensi)} kejadian · {laporan.lantai.zona}</p>
 
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-                {[
-                    ['Efektifitas mesin', persen(bulan.eff_mesin), `Target ${persen(setting.target_eff_mesin)}`, bulan.eff_mesin !== null && bulan.eff_mesin < setting.target_eff_mesin],
-                    ['Efektifitas waktu', persen(bulan.eff_waktu), `Target ${persen(setting.target_eff_waktu)}`, bulan.eff_waktu !== null && bulan.eff_waktu < setting.target_eff_waktu],
-                    ['MTTR', `${desimal(bulan.mttr)} mnt`, `Target ${desimal(setting.target_mttr)} mnt`, bulan.mttr > setting.target_mttr],
-                    ['MTBF', bulan.mtbf === null ? '-' : `${desimal(bulan.mtbf / 60)} jam`, `${angka(bulan.frekuensi)} kejadian`, false],
-                ].map(([judul, nilai, ket, buruk]) => (
+                {kartu.map(([judul, arti, nilai, target, baik]) => (
                     <div key={judul} className={`${card} p-4`}>
-                        <p className="text-xs font-medium text-slate-500">{judul}</p>
-                        <p className={`mt-1.5 text-2xl font-bold tracking-tight ${buruk ? 'text-rose-600' : 'text-slate-900'}`}>{nilai}</p>
-                        <p className="text-[11px] text-slate-400">{ket}</p>
+                        <p className="text-xs font-bold text-slate-800">{judul}</p>
+                        <p className="text-[11px] text-slate-400">{arti}</p>
+                        <p className="mt-2 text-2xl font-bold text-slate-900">{ada ? nilai : '-'}</p>
+                        <p className={`text-[11px] font-semibold ${!ada ? 'text-slate-400' : baik ? 'text-emerald-600' : 'text-rose-600'}`}>
+                            {!ada ? 'Belum ada kejadian' : baik ? 'Tercapai' : 'Belum tercapai'} · target {target}
+                        </p>
                     </div>
                 ))}
             </div>
 
             <section className="overflow-hidden rounded-2xl border border-slate-100">
                 <div className="flex gap-1 border-b border-slate-100 px-3 pt-3 print:hidden">
-                    {[['resume', 'Resume'], ['catatan', 'Catatan']].map(([k, l]) => (
-                        <button key={k} type="button" onClick={() => setTab(k)} className={`cursor-pointer rounded-t-lg px-4 py-2.5 text-xs font-semibold transition ${tab === k ? 'border-b-2 border-blue-600 text-blue-700' : 'text-slate-500 hover:text-slate-800'}`}>{l}</button>
+                    {[['ringkas', 'Per minggu'], ['resume', 'Detail lengkap'], ['catatan', 'Isi catatan']].map(([k, l]) => (
+                        <button key={k} type="button" onClick={() => setTab(k)} className={`cursor-pointer px-4 py-2.5 text-xs font-semibold ${tab === k ? 'border-b-2 border-blue-600 text-blue-700' : 'text-slate-500'}`}>{l}</button>
                     ))}
                 </div>
-
+                {tab === 'ringkas' && <RingkasMinggu laporan={laporan} />}
                 {tab === 'resume' && <Resume laporan={laporan} kategori={kategori} />}
-                {tab === 'catatan' && <Catatan key={kunci} laporan={laporan} kategori={kategori} bisaEdit={bisaEdit} peran={peran} />}
+                {tab === 'catatan' && <Catatan key={`${periode.tahun}-${periode.bulan}-${periode.lantai}`} laporan={laporan} kategori={kategori} bisaEdit={bisaEdit} peran={peran} />}
             </section>
-
-            {atur && <Pengaturan key={kunci} laporan={laporan} onTutup={() => setAtur(false)} />}
         </div>
     );
 }
