@@ -1,2 +1,2 @@
 // SidebarMtcAdmin.jsx dan SidebarMtcPimpinan.jsx
-export { default } from './sidebar';
+export { default } from './Sidebar';
