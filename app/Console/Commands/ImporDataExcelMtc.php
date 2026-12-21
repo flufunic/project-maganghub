@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  * "DOWN_TIME_MESIN_SC2.xlsx", "RESUME_DOWNTIME_2025.xlsx" dan "REDUCE PARETO PROBLEM MESIN" per bulan.
  * Tidak ada data karangan.
  *
- *   php artisan mtc:isi-excel                    -> history (tab Downtime) + RRF dari kejadian Jan-Okt 2026
+ *   php artisan mtc:isi-excel                    -> history (tab Downtime) + RRF dari kejadian Jan-Nov 2026
  *   php artisan mtc:isi-excel --tanpa-rrf        -> hanya history
  *   php artisan mtc:isi-excel --tanpa-ambigu     -> RRF hanya dari kejadian yang pasangan line-problem-nya pasti
  *   php artisan mtc:isi-excel --pecah-zona34     -> pecah "Zona 3 & 4" tahun 2025 dengan rasio 55:45 (PERKIRAAN, bukan data Excel)
@@ -24,9 +24,9 @@ use Illuminate\Support\Facades\DB;
  * Yang dipakai dari Excel:
  *  - Downtime bulanan: 2024 (total), 2025 dan 2026 (per zona).
  *  - Zona 3 dan Zona 4 tahun 2026 dipisah PASTI per line (lihat PISAH_2026). Tahun 2025 di Excel masih digabung.
- *  - Kejadian per hari Jan-Okt 2026 dari sheet Problem Saidan / Headrest / Sewing / Utility di file REDUCE PARETO
- *    tiap bulan. Disimpan di database/data/mtc-kejadian-2026.json, format tiap baris:
- *    [bulan, hari, zona, lokasi, problem, menit, pasti].
+ *  - Kejadian per hari Jan-Nov 2026 dari sheet Problem Saidan / Headrest / Sewing / Utility di file REDUCE PARETO
+ *    tiap bulan. Disimpan di database/data/mtc-kejadian-2026.json (Jan-Nov),
+ *    format tiap baris: [bulan, hari, zona, lokasi, problem, menit, pasti].
  *
  * Yang TIDAK ada di Excel, jadi tidak diisi:
  *  - Jam kejadian (Excel hanya mencatat tanggal). Semua RRF diberi jam 08:00 WIB.
@@ -72,15 +72,18 @@ class ImporDataExcelMtc extends Command
     /** Downtime total 2024 (Excel hanya punya total, tanpa per zona). */
     private const TOTAL_2024 = [2795, 2475, 2190, 1875, 2645, 1835, 2035, 1850, 1480, 1425, 1170, 1555];
 
-    /** Tahun dan file kejadian per hari (relatif terhadap folder proyek). */
+    /** Tahun dan file kejadian per hari (relatif terhadap folder proyek). Urutan file = urutan bulan. */
     private const TAHUN_KEJADIAN = 2026;
-    private const FILE_KEJADIAN  = 'database/data/mtc-kejadian-2026.json';
+    private const FILE_KEJADIAN  = [
+        'database/data/mtc-kejadian-2026.json', // Jan-Nov (sudah digabung)
+    ];
 
     private const BULAN_PENDEK = [1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr', 5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu', 9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des'];
 
     /**
      * Downtime per zona per bulan (menit). Kunci '34' = "Zona 3 & 4" gabungan seperti di Excel.
-     * 2025 dari RESUME_DOWNTIME_2025.xlsx, 2026 (Jan-Okt) dari sheet "Down Time Mesin SC2" di DOWN_TIME_MESIN_SC2.xlsx.
+     * 2025 dari RESUME_DOWNTIME_2025.xlsx, 2026 (Jan-Okt) dari sheet "Down Time Mesin SC2" di DOWN_TIME_MESIN_SC2.xlsx,
+     * Nov 2026 dari REDUCE PARETO PROBLEM MESIN W4 November.
      */
     private const DATA = [
         2025 => [
@@ -90,22 +93,22 @@ class ImporDataExcelMtc extends Command
             '5'  => [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         ],
         2026 => [
-            '1'  => [20, 0, 5, 5, 8, 20, 25, 15, 15, 60],
-            '2'  => [25, 60, 70, 30, 5, 73, 45, 45, 171, 5],
-            '34' => [215, 175, 154, 195, 157, 159, 225, 198, 223, 202],
-            '5'  => [0, 60, 0, 0, 0, 0, 0, 0, 0, 0],
+            '1'  => [20, 0, 5, 5, 8, 20, 25, 15, 15, 60, 0],
+            '2'  => [25, 60, 70, 30, 5, 73, 45, 45, 171, 5, 41],
+            '34' => [215, 175, 154, 195, 157, 159, 225, 198, 223, 202, 161],
+            '5'  => [0, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         ],
     ];
 
     /**
-     * Pecahan Zona 3 dan Zona 4 per bulan 2026 (Jan-Okt, menit), dari sheet "Problem Sewing":
+     * Pecahan Zona 3 dan Zona 4 per bulan 2026 (Jan-Nov, menit), dari sheet "Problem Sewing":
      *   Zona 3 = SEWING D14N + D52L + D74A
      *   Zona 4 = SEWING D55L + D26A
      * Jumlah keduanya harus sama dengan '34' di DATA (dicek saat script jalan).
      */
     private const PISAH_2026 = [
-        '3' => [129, 100, 93, 81, 94, 92, 94, 100, 124, 101],
-        '4' => [86, 75, 61, 114, 63, 67, 131, 98, 99, 101],
+        '3' => [129, 100, 93, 81, 94, 92, 94, 100, 124, 101, 69],
+        '4' => [86, 75, 61, 114, 63, 67, 131, 98, 99, 101, 92],
     ];
 
     public function handle(): int
@@ -144,18 +147,22 @@ class ImporDataExcelMtc extends Command
      ================================================================ */
 
     /**
-     * Kejadian Jan-Okt 2026 dari file JSON (setelah opsi --tanpa-ambigu).
+     * Kejadian Jan-Nov 2026 dari file JSON (setelah opsi --tanpa-ambigu).
      * Tiap baris: [bulan, hari, zona, lokasi, problem, menit, pasti].
      */
     private function kejadian(): array
     {
-        $path = base_path(self::FILE_KEJADIAN);
+        $k = [];
 
-        if (!is_file($path)) {
-            throw new \RuntimeException("file tidak ada: {$path}");
+        foreach (self::FILE_KEJADIAN as $file) {
+            $path = base_path($file);
+
+            if (!is_file($path)) {
+                throw new \RuntimeException("file tidak ada: {$path}");
+            }
+
+            $k = array_merge($k, json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR));
         }
-
-        $k = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
 
         if ($this->option('tanpa-ambigu')) {
             $k = array_values(array_filter($k, fn ($e) => $e[6] === true));
@@ -581,14 +588,15 @@ class ImporDataExcelMtc extends Command
         $this->newLine();
         $this->info('Cek total menit per bulan (RRF vs rekap Excel):');
 
-        $bulanRows = [];
+        $bulanRows   = [];
+        $bulanTerisi = count(self::DATA[self::TAHUN_KEJADIAN]['1']);
 
-        for ($b = 1; $b <= 10; $b++) {
+        for ($b = 1; $b <= $bulanTerisi; $b++) {
             $ev  = array_filter($kejadian, fn ($e) => (int) $e[0] === $b);
             $rrf = $baris->filter(fn ($x) => (int) substr((string) $x['tanggal'], 5, 2) === $b);
 
             $rekap = 0;
-            foreach (self::DATA[2026] as $arr) {
+            foreach (self::DATA[self::TAHUN_KEJADIAN] as $arr) {
                 $rekap += (int) ($arr[$b - 1] ?? 0);
             }
 

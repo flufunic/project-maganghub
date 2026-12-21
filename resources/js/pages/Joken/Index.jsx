@@ -1,10 +1,11 @@
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 import ConfirmModal from '@/Components/ConfirmModal';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 /* ------------------------------------------------------------------
-| ICON  (UI saja, tidak ada logic)
+| ICON
 ------------------------------------------------------------------ */
 const ICONS = {
     plus: { sw: 2, paths: ['M12 5v14M5 12h14'] },
@@ -49,6 +50,7 @@ const ICONS = {
         paths: ['M9 4.5V3h6v1.5M8.5 9h7M8.5 13h7M8.5 17h4'],
     },
     layers: { paths: ['M12 3l9 5-9 5-9-5 9-5z', 'M3 13l9 5 9-5'] },
+    list: { sw: 2, paths: ['M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'] },
     image: {
         rect: { x: 3, y: 4, width: 18, height: 16, rx: 2 },
         paths: ['M3 16l5-5 4 4 3-3 6 6', 'M9 9h.01'],
@@ -83,28 +85,26 @@ function Icon({ type, className = 'h-4 w-4' }) {
 }
 
 /* ------------------------------------------------------------------
-| STYLE TOKENS
+| STYLE TOKENS (shadow ringan, transisi spesifik)
 ------------------------------------------------------------------ */
-const card =
-    'rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_40px_-12px_rgba(15,23,42,0.12)]';
-
-const inputClass =
-    'w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-500/10';
+const card = 'rounded-2xl border border-slate-200/70 bg-white shadow-sm';
 
 const btnPrimary =
-    'group relative inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/40 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0';
+    'group relative inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/25 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0';
 
 const btnGhost =
-    'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:bg-slate-50 active:translate-y-0';
+    'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors duration-200 hover:border-slate-300 hover:bg-slate-50';
 
-const btnExcel =
-    'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-emerald-100 active:translate-y-0';
-
-/* Kilau yang lewat saat tombol utama di-hover */
+/* Kilau hanya jalan saat hover */
 function Shine() {
     return (
-        <span className="pointer-events-none absolute inset-y-0 -left-full w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent transition-all duration-700 group-hover:left-[150%]" />
+        <span className="pointer-events-none absolute inset-y-0 -left-full w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent transition-[left] duration-700 group-hover:left-[150%]" />
     );
+}
+
+/* Garis warna statis (pengganti shimmer animasi) */
+function AccentBar() {
+    return <div className="h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 to-cyan-300" />;
 }
 
 const delay = (ms) => ({ animationDelay: `${ms}ms` });
@@ -121,7 +121,7 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
         <div
             role="status"
             aria-live="polite"
-            className="idx-slide fixed right-5 top-5 z-[100] flex w-[360px] max-w-[calc(100vw-2.5rem)] items-start gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl shadow-slate-950/25 print:hidden"
+            className="idx-slide fixed right-5 top-5 z-[100] flex w-[360px] max-w-[calc(100vw-2.5rem)] items-start gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-xl print:hidden"
         >
             <div className={`absolute left-0 top-0 h-full w-1 bg-gradient-to-b ${t.bar}`} />
 
@@ -137,7 +137,7 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
             <button
                 type="button"
                 onClick={onClose}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-100 hover:text-slate-500"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-slate-100 hover:text-slate-500"
                 aria-label="Tutup"
             >
                 <Icon type="close" className="h-4 w-4" />
@@ -146,23 +146,18 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
     );
 }
 
+/* Animasi sekali jalan (backwards), tanpa animasi infinite */
 const STYLES = `
-    @keyframes idxRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes idxRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
     @keyframes idxFade { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes idxPop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
-    @keyframes idxSlide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
-    @keyframes idxFloat { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(30px,-24px,0) scale(1.08); } }
-    @keyframes idxFloatReverse { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(-34px,22px,0) scale(1.1); } }
-    @keyframes idxShimmer { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+    @keyframes idxPop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+    @keyframes idxSlide { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
     @keyframes idxSpin { to { transform: rotate(360deg); } }
 
-    .idx-rise { animation: idxRise .7s cubic-bezier(.22,1,.36,1) both; }
-    .idx-fade { animation: idxFade .25s ease-out both; }
-    .idx-pop { animation: idxPop .4s cubic-bezier(.22,1,.36,1) both; }
-    .idx-slide { animation: idxSlide .45s cubic-bezier(.22,1,.36,1) both; }
-    .idx-float { animation: idxFloat 14s ease-in-out infinite; }
-    .idx-float-reverse { animation: idxFloatReverse 17s ease-in-out infinite; }
-    .idx-shimmer { background-size: 200% 100%; animation: idxShimmer 6s linear infinite; }
+    .idx-rise { animation: idxRise .45s cubic-bezier(.22,1,.36,1) backwards; }
+    .idx-fade { animation: idxFade .2s ease-out backwards; }
+    .idx-pop { animation: idxPop .25s cubic-bezier(.22,1,.36,1) backwards; }
+    .idx-slide { animation: idxSlide .35s cubic-bezier(.22,1,.36,1) backwards; }
     .idx-spin { animation: idxSpin .8s linear infinite; }
 
     .idx-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -171,13 +166,22 @@ const STYLES = `
     .idx-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,.55); }
 
     @media (prefers-reduced-motion: reduce) {
-        .idx-rise, .idx-fade, .idx-pop, .idx-slide, .idx-float,
-        .idx-float-reverse, .idx-shimmer, .idx-spin { animation: none !important; }
+        .idx-rise, .idx-fade, .idx-pop, .idx-slide, .idx-spin { animation: none !important; }
     }
 `;
 
+/* Background statis: tanpa blur, tanpa animasi, tanpa mask */
+const BG_STYLE = {
+    backgroundImage:
+        'radial-gradient(420px 420px at 0% 0%, rgba(147,197,253,.35), transparent 70%),' +
+        'radial-gradient(440px 440px at 100% 8%, rgba(165,180,252,.3), transparent 70%),' +
+        'radial-gradient(rgba(100,116,139,.16) 1px, transparent 1px)',
+    backgroundSize: 'auto, auto, 22px 22px',
+    backgroundRepeat: 'no-repeat, no-repeat, repeat',
+};
+
 /* ------------------------------------------------------------------
-| PAGE SHELL: sidebar + header + background + footer + toast flash
+| PAGE SHELL
 ------------------------------------------------------------------ */
 function PageShell({ title, heading, backHref, children }) {
     const { flash } = usePage().props;
@@ -199,7 +203,7 @@ function PageShell({ title, heading, backHref, children }) {
     }, [toast]);
 
     const headerBtn =
-        'flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 active:scale-95';
+        'flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-colors hover:bg-white/20 active:scale-95';
 
     return (
         <>
@@ -208,33 +212,22 @@ function PageShell({ title, heading, backHref, children }) {
             <style>{STYLES}</style>
 
             <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-slate-50 text-slate-800 print:bg-white">
-                {/* BACKGROUND */}
-                <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden print:hidden">
-                    <div className="idx-float absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full bg-blue-300/30 blur-[100px]" />
-                    <div className="idx-float-reverse absolute right-[-100px] top-[8%] h-[440px] w-[440px] rounded-full bg-indigo-300/25 blur-[110px]" />
-                    <div
-                        className="absolute inset-0 opacity-[0.35]"
-                        style={{
-                            backgroundImage: 'radial-gradient(rgba(100,116,139,.22) 1px, transparent 1px)',
-                            backgroundSize: '22px 22px',
-                            maskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                            WebkitMaskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                        }}
-                    />
-                </div>
+                {/* BACKGROUND (statis) */}
+                <div className="pointer-events-none fixed inset-0 -z-10 print:hidden" style={BG_STYLE} />
 
                 {/* HEADER */}
-                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-lg shadow-slate-950/20 print:hidden">
+                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-md print:hidden">
                     <div className="w-full px-3 py-3 sm:px-5 2xl:px-8">
                         <div className="flex items-center gap-3">
                             <button
                                 type="button"
                                 onClick={() => setShowSidebar(true)}
-                                className={headerBtn}
+                                className={`${headerBtn} relative`}
                                 title="Menu"
                                 aria-label="Buka menu"
                             >
                                 <Icon type="menu" className="h-5 w-5" />
+                                <HamburgerBadge open={showSidebar} />
                             </button>
 
                             {backHref && (
@@ -252,16 +245,14 @@ function PageShell({ title, heading, backHref, children }) {
                         </div>
                     </div>
 
-                    <div className="idx-shimmer h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 via-cyan-300 to-blue-400" />
+                    <AccentBar />
                 </header>
 
                 <main className="w-full flex-1 px-3 py-4 sm:px-5 2xl:px-8 print:p-0">{children}</main>
 
-                <footer className="mt-auto border-t border-slate-200/70 bg-white/60 backdrop-blur-xl print:hidden">
+                <footer className="mt-auto border-t border-slate-200/70 bg-white print:hidden">
                     <div className="flex w-full items-center justify-center px-6 py-3 text-center">
-                        <p className="text-xs font-medium text-slate-400">
-                            © {new Date().getFullYear()} Joken Mesin
-                        </p>
+                        <p className="text-xs font-medium text-slate-400">© {new Date().getFullYear()} Joken Mesin</p>
                     </div>
                 </footer>
             </div>
@@ -279,8 +270,11 @@ function PageShell({ title, heading, backHref, children }) {
     );
 }
 
+/* ------------------------------------------------------------------
+| HALAMAN INDEX
+------------------------------------------------------------------ */
 const aksiBtn =
-    'inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0';
+    'inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors duration-150';
 
 const HEADERS = [
     ['No. Registrasi', 'text-left'],
@@ -291,6 +285,8 @@ const HEADERS = [
     ['Jml Proses', 'w-28 text-center'],
     ['Aksi', 'w-36 text-center'],
 ];
+
+const cell = 'border-b border-slate-100 px-4 py-3';
 
 export default function Index({ jokens, filters }) {
     const [q, setQ] = useState(filters?.q ?? '');
@@ -354,11 +350,7 @@ export default function Index({ jokens, filters }) {
             {/* STAT CARDS */}
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {stats.map((item, i) => (
-                    <div
-                        key={item.label}
-                        style={delay(i * 70)}
-                        className={`idx-rise group relative overflow-hidden p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl ${card}`}
-                    >
+                    <div key={item.label} style={delay(i * 50)} className={`idx-rise relative overflow-hidden p-4 ${card}`}>
                         <div className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r ${item.tone}`} />
 
                         <div className="flex items-center justify-between gap-3">
@@ -368,9 +360,7 @@ export default function Index({ jokens, filters }) {
                                 <p className="mt-0.5 truncate text-[11px] text-slate-400">{item.hint}</p>
                             </div>
 
-                            <span
-                                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110 ${item.soft}`}
-                            >
+                            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.soft}`}>
                                 <Icon type={item.icon} className="h-5 w-5" />
                             </span>
                         </div>
@@ -379,7 +369,7 @@ export default function Index({ jokens, filters }) {
             </div>
 
             {/* TOOLBAR */}
-            <div style={delay(220)} className={`idx-rise mb-4 ${card}`}>
+            <div style={delay(150)} className={`idx-rise mb-4 ${card}`}>
                 <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                     <form onSubmit={cari} className="flex flex-wrap items-center gap-2">
                         <div className="relative">
@@ -391,7 +381,7 @@ export default function Index({ jokens, filters }) {
                                 value={q}
                                 onChange={(e) => setQ(e.target.value)}
                                 placeholder="Cari no. registrasi, judul, model..."
-                                className="h-9 w-72 max-w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                                className="h-9 w-72 max-w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-700 outline-none transition-colors placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
                             />
                         </div>
 
@@ -403,7 +393,7 @@ export default function Index({ jokens, filters }) {
                             <button
                                 type="button"
                                 onClick={reset}
-                                className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+                                className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
                             >
                                 <Icon type="close" className="h-3.5 w-3.5" />
                                 Reset
@@ -413,14 +403,14 @@ export default function Index({ jokens, filters }) {
 
                     <Link href="/joken/create" className={btnPrimary}>
                         <Shine />
-                        <Icon type="plus" className="relative h-4 w-4 transition-transform duration-300 group-hover:rotate-90" />
+                        <Icon type="plus" className="relative h-4 w-4" />
                         <span className="relative">Buat Joken</span>
                     </Link>
                 </div>
             </div>
 
             {/* TABLE */}
-            <div style={delay(300)} className={`idx-rise overflow-hidden ${card}`}>
+            <div style={delay(220)} className={`idx-rise overflow-hidden ${card}`}>
                 <div className="idx-scroll overflow-x-auto">
                     <table className="w-full border-separate border-spacing-0 text-sm">
                         <thead className="text-white">
@@ -428,7 +418,7 @@ export default function Index({ jokens, filters }) {
                                 {HEADERS.map(([label, cls]) => (
                                     <th
                                         key={label}
-                                        className={`border-b border-r border-white/10 bg-gradient-to-b from-[#0b1a4d] to-[#10266b] px-4 py-3 text-xs font-semibold whitespace-nowrap last:border-r-0 ${cls}`}
+                                        className={`border-b border-r border-white/10 bg-[#0b1a4d] px-4 py-3 text-xs font-semibold whitespace-nowrap last:border-r-0 ${cls}`}
                                     >
                                         {label}
                                     </th>
@@ -465,34 +455,34 @@ export default function Index({ jokens, filters }) {
                             )}
 
                             {jokens.data.map((j) => (
-                                <tr key={j.id} className="transition-colors duration-200 hover:bg-blue-50/40">
-                                    <td className="border-b border-slate-100 px-4 py-3">
+                                <tr key={j.id} className="hover:bg-blue-50/40">
+                                    <td className={cell}>
                                         <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700">
                                             {j.no_registrasi}
                                         </span>
                                     </td>
-                                    <td className="border-b border-slate-100 px-4 py-3 font-medium text-slate-800">{j.judul}</td>
-                                    <td className="border-b border-slate-100 px-4 py-3 text-slate-600">{j.line}</td>
-                                    <td className="border-b border-slate-100 px-4 py-3 text-slate-600">{j.model}</td>
-                                    <td className="border-b border-slate-100 px-4 py-3 text-slate-600">{j.part_name}</td>
-                                    <td className="border-b border-slate-100 px-4 py-3 text-center">
+                                    <td className={`${cell} font-medium text-slate-800`}>{j.judul}</td>
+                                    <td className={`${cell} text-slate-600`}>{j.line}</td>
+                                    <td className={`${cell} text-slate-600`}>{j.model}</td>
+                                    <td className={`${cell} text-slate-600`}>{j.part_name}</td>
+                                    <td className={`${cell} text-center`}>
                                         <span className="inline-flex min-w-[28px] justify-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
                                             {j.rows_count}
                                         </span>
                                     </td>
-                                    <td className="border-b border-slate-100 px-4 py-3">
+                                    <td className={cell}>
                                         <div className="flex items-center justify-center gap-2">
                                             <Link
                                                 href={`/joken/${j.id}`}
                                                 title="Lihat"
-                                                className={`${aksiBtn} bg-slate-100 text-slate-600 hover:bg-slate-700 hover:text-white hover:shadow-slate-500/30`}
+                                                className={`${aksiBtn} bg-slate-100 text-slate-600 hover:bg-slate-700 hover:text-white`}
                                             >
                                                 <Icon type="eye" />
                                             </Link>
                                             <Link
                                                 href={`/joken/${j.id}/edit`}
                                                 title="Edit"
-                                                className={`${aksiBtn} bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white hover:shadow-blue-500/30`}
+                                                className={`${aksiBtn} bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white`}
                                             >
                                                 <Icon type="edit" />
                                             </Link>
@@ -500,7 +490,7 @@ export default function Index({ jokens, filters }) {
                                                 type="button"
                                                 title="Hapus"
                                                 onClick={() => hapus(j)}
-                                                className={`${aksiBtn} bg-red-50 text-red-600 hover:bg-red-600 hover:text-white hover:shadow-red-500/30`}
+                                                className={`${aksiBtn} bg-red-50 text-red-600 hover:bg-red-600 hover:text-white`}
                                             >
                                                 <Icon type="trash" />
                                             </button>
@@ -514,7 +504,7 @@ export default function Index({ jokens, filters }) {
 
                 {/* PAGINATION */}
                 {jokens.links.length > 3 && (
-                    <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 bg-slate-50 px-5 py-3">
                         <p className="text-sm text-slate-500">
                             {jokens.from ? (
                                 <>
@@ -532,10 +522,10 @@ export default function Index({ jokens, filters }) {
                                         key={i}
                                         href={l.url}
                                         preserveScroll
-                                        className={`min-w-[36px] rounded-lg px-3 py-2 text-center text-sm font-medium transition-all duration-200 ${
+                                        className={`min-w-[36px] rounded-lg px-3 py-2 text-center text-sm font-medium transition-colors ${
                                             l.active
-                                                ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/30'
-                                                : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:-translate-y-0.5 hover:text-blue-600 hover:ring-blue-300'
+                                                ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
+                                                : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:text-blue-600 hover:ring-blue-300'
                                         }`}
                                         dangerouslySetInnerHTML={{ __html: l.label }}
                                     />

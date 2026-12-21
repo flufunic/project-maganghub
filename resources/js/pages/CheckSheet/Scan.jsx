@@ -6,6 +6,7 @@ import {
     Html5QrcodeSupportedFormats,
 } from 'html5-qrcode';
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 
 const READER_ID = 'barcode-reader';
 
@@ -352,11 +353,12 @@ export default function Scan({ notifikasi = [] }) {
                             <button
                                 type="button"
                                 onClick={() => setShowSidebar(true)}
-                                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20 active:scale-95"
+                                className="relative flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20 active:scale-95"
                                 title="Menu"
                                 aria-label="Buka menu"
                             >
                                 <Icon type="menu" className="h-4 w-4" />
+                                <HamburgerBadge open={showSidebar} />
                             </button>
 
                             <div className="min-w-0">

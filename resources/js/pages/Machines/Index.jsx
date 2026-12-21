@@ -1,4 +1,5 @@
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 import MachineDetailModal from '@/Components/MachineDetailModal';
 import PageBackground from '@/Components/PageBackground';
 import { PrintLabels } from '@/Components/QrLabel';
@@ -577,11 +578,12 @@ export default function Index({ units, filters = {}, stats = {}, options, zonaOp
                             <button
                                 type="button"
                                 onClick={() => setShowSidebar(true)}
-                                className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-colors hover:bg-white/20 active:scale-95"
+                                className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-colors hover:bg-white/20 active:scale-95"
                                 title="Menu"
                                 aria-label="Buka menu"
                             >
                                 <Icon type="menu" className="h-5 w-5" />
+                                <HamburgerBadge open={showSidebar} />
                             </button>
 
                             <div className="min-w-0">

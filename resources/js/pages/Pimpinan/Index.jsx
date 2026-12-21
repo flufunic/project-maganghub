@@ -18,6 +18,7 @@ import {
     BellOff,
 } from 'lucide-react';
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 
 /* ------------------------------------------------------------------
 | STATUS
@@ -547,9 +548,10 @@ export default function Index({ user, laporans = [], flash }) {
                                 onClick={() => setSidebarOpen(true)}
                                 aria-label="Buka menu"
                                 title="Buka menu"
-                                className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-all duration-200 hover:bg-white/20 active:scale-95"
+                                className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-all duration-200 hover:bg-white/20 active:scale-95"
                             >
                                 <Menu className="h-5 w-5" strokeWidth={2} />
+                                <HamburgerBadge open={sidebarOpen} />
                             </button>
 
                             <div className="min-w-0">

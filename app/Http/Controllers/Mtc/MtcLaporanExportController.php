@@ -5,7 +5,12 @@ namespace App\Http\Controllers\Mtc;
 use App\Http\Controllers\Controller;
 use App\Models\Rrf;
 use App\Models\RrfAnalysis;
+use App\Services\Excel\MtcExcelHelper;
+use App\Services\Excel\ReduceParetoExportService;
+use App\Services\Excel\ResumeDowntimeExportService;
+use App\Services\Excel\WeeklyEfisiensiExportService;
 use App\Services\LaporanMesinService;
+use App\Services\LaporanWeeklyService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -71,13 +76,20 @@ class MtcLaporanExportController extends Controller
      | 10 Pareto, 11 Ringkasan  : tambahan (tidak ada di Excel lama)
      ================================================================ */
 
-    public function laporan(Request $request, LaporanMesinService $service)
-    {
+    public function laporan(
+        Request $request,
+        LaporanMesinService $service,
+        LaporanWeeklyService $weeklyService,
+        ReduceParetoExportService $paretoExport,
+        WeeklyEfisiensiExportService $weeklyExport,
+        ResumeDowntimeExportService $resumeExport
+    ) {
         $this->izin($request);
 
         $sekarang = Carbon::now('Asia/Jakarta');
         $tahun    = min(2100, max(2020, (int) $request->input('tahun', $sekarang->year)));
         $bulan    = min(12, max(1, (int) $request->input('bulan', $sekarang->month)));
+        $jenis    = (string) $request->input('jenis', 'reduce_pareto');
 
         $zona = $request->filled('zona') ? LaporanMesinService::normalZona($request->input('zona')) : null;
         if ($zona !== null && !array_key_exists($zona, LaporanMesinService::ZONA_DIVISI)) {
@@ -85,35 +97,69 @@ class MtcLaporanExportController extends Controller
         }
 
         $minggu = $request->filled('minggu') ? min(5, max(1, (int) $request->input('minggu'))) : null;
+        $blnNama = strtoupper(self::BULAN[$bulan - 1]);
+
+        if ($jenis === 'weekly') {
+            $lantai = (int) $request->input('lantai', 1);
+            $lantai = isset(LaporanWeeklyService::lantaiList()[$lantai]) ? $lantai : 1;
+
+            $w = $weeklyService->laporan($tahun, $bulan, $lantai);
+            $l = $service->laporanBulanan($tahun, $bulan);
+            $zonaLantai = array_map('strval', LaporanWeeklyService::lantaiList()[$lantai]['zona'] ?? []);
+            $spareparts = collect($l['sparepartMingguan'] ?? [])
+                ->filter(function ($sp) use ($zonaLantai) {
+                    $div = mb_strtolower((string) ($sp['divisi'] ?? ''));
+                    foreach ($zonaLantai as $zKode) {
+                        $zDiv = mb_strtolower((string) (LaporanMesinService::ZONA_DIVISI[$zKode] ?? ''));
+                        if ($zDiv !== '' && str_contains($div, $zDiv)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                })
+                ->values()
+                ->all();
+
+            $wb = $weeklyExport->build($w, $spareparts);
+            $nama = sprintf(
+                'WEEKLY REPORT EFFISIENSI LANTAI %d BULAN %s %d%s.xlsx',
+                $lantai,
+                $blnNama,
+                $tahun,
+                $minggu ? " WEEK {$minggu}" : ''
+            );
+
+            return MtcExcelHelper::unduh($wb, $nama);
+        }
+
+        if ($jenis === 'resume_downtime') {
+            $tahunan = $service->laporanTahunan($tahun, $zona, true);
+            $wb = $resumeExport->build($tahunan, $zona);
+            $nama = sprintf('RESUME DOWNTIME %d%s.xlsx', $tahun, $zona ? '-Zona' . str_replace(' ', '', $zona) : '');
+
+            return MtcExcelHelper::unduh($wb, str_replace('&', 'dan', $nama));
+        }
 
         $l = $service->laporanBulanan($tahun, $bulan, $zona, $minggu);
 
-        $wb = new Spreadsheet();
+        if ($jenis === 'downtime_sc2') {
+            $wb = $paretoExport->build($l, $zona, $minggu, false);
+            $nama = sprintf('DOWN TIME MESIN SC2 %s %d%s.xlsx', $blnNama, $tahun, $zona ? '-Zona' . str_replace(' ', '', $zona) : '');
 
-        $this->sheetTahunan($wb->getActiveSheet(), $l['tahunan'], $zona);
-        $this->sheetActivityPerbaikan($wb->createSheet(), $l['tahunan']);
-
-        foreach (self::SHEET_ZONA as $kode => $judul) {
-            $kode = (string) $kode;
-
-            if ($zona !== null && $zona !== $kode) {
-                continue;
-            }
-
-            $this->sheetZona($wb->createSheet(), $judul, $l['zonaDetail'][$kode], $l, $minggu);
+            return MtcExcelHelper::unduh($wb, str_replace('&', 'dan', $nama));
         }
 
-        $this->sheetListProblem($wb->createSheet(), $l);
-        $this->sheetGrafik($wb->createSheet(), $l, $zona, $minggu);
-        $this->sheetSparepart($wb->createSheet(), $l);
-        $this->sheetPareto($wb->createSheet(), $l);
-        $this->sheetRingkasan($wb->createSheet(), $l, $zona, $minggu);
+        // Default: reduce_pareto (8 sheet persis template "REDUCE PARETO PROBLEM MESIN")
+        $wb = $paretoExport->build($l, $zona, $minggu, true);
+        $nama = sprintf(
+            'REDUCE PARETO PROBLEM MESIN %s%s %d%s.xlsx',
+            $minggu ? "W{$minggu} " : '',
+            $blnNama,
+            $tahun,
+            $zona ? '-Zona' . str_replace(' ', '', $zona) : ''
+        );
 
-        $wb->setActiveSheetIndex(0);
-
-        $nama = sprintf('Laporan-Problem-Mesin-%d-%02d%s%s.xlsx', $tahun, $bulan, $minggu ? "-W{$minggu}" : '', $zona ? '-Zona' . str_replace(' ', '', $zona) : '');
-
-        return $this->unduh($wb, str_replace('&', 'dan', $nama));
+        return MtcExcelHelper::unduh($wb, str_replace('&', 'dan', $nama));
     }
 
     /** Lembar 1: pareto downtime bulanan (tahun lalu vs tahun ini + target) dan per zona. */

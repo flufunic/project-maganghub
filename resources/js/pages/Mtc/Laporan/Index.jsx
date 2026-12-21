@@ -5,6 +5,7 @@ import TargetPopup from '../../../Components/MtcTargetPopup';
 import ProduksiLayout from '../../../Components/ProduksiLayout';
 import { Grafik, angka, desimal } from '../../../Components/GrafikMtc';
 import MtcWeeklyPanel, { Pengaturan } from '../../../Components/MtcWeeklyPanel';
+import gabungProblem, { gabungLine } from './masterProblemMesin';
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -956,6 +957,8 @@ function Divisi({ zonaDetail, periode, zonaAwal, urut }) {
     const z = zonaDetail[kode];
     const labelHari = Array.from({ length: periode.hari }, (_, i) => String(i + 1));
     const totalHari = labelHari.map((_, i) => z.harian.reduce((a, b) => a + (b.hari[i] || 0), 0));
+    const problem = gabungProblem(kode, z.problem, periode.hari);
+    const line = gabungLine(kode, z.harian, periode.hari);
 
     return (
         <div className="space-y-4 p-4 sm:p-5">
@@ -969,18 +972,17 @@ function Divisi({ zonaDetail, periode, zonaAwal, urut }) {
             </div>
 
             {z.frekuensi === 0 ? (
-                <Kosong>Belum ada RRF terverifikasi untuk {z.label} pada {BULAN[periode.bulan - 1]} {periode.tahun}.</Kosong>
+                <p className="text-xs text-slate-400">Belum ada RRF terverifikasi untuk {z.label} pada {BULAN[periode.bulan - 1]} {periode.tahun}.</p>
             ) : (
-                <>
-                    <div>
-                        <h3 className="mb-1 text-sm font-bold text-slate-900">Daily problem mesin {z.label} (menit)</h3>
-                        <Grafik labels={labelHari} seri={[{ nama: 'Downtime', warna: warnaZona(z.zona), nilai: totalHari }]} garis={[{ nama: 'Target', warna: '#f59e0b', nilai: z.target ? labelHari.map(() => Math.max(...z.target)) : null }]} />
-                    </div>
-                    <TabelHari judul="Line" kunci="line" baris={z.harian} hari={periode.hari} targetHari={z.target} />
-                    <h3 className="pt-2 text-sm font-bold text-slate-900">Model problem mesin (menit)</h3>
-                    <TabelHari judul="Problem" kunci="problem" baris={z.problem} hari={periode.hari} />
-                </>
+                <div>
+                    <h3 className="mb-1 text-sm font-bold text-slate-900">Daily problem mesin {z.label} (menit)</h3>
+                    <Grafik labels={labelHari} seri={[{ nama: 'Downtime', warna: warnaZona(z.zona), nilai: totalHari }]} garis={[{ nama: 'Target', warna: '#f59e0b', nilai: z.target ? labelHari.map(() => Math.max(...z.target)) : null }]} />
+                </div>
             )}
+
+            <TabelHari judul="Line" kunci="line" baris={line} hari={periode.hari} targetHari={z.target} />
+            <h3 className="pt-2 text-sm font-bold text-slate-900">Model problem mesin (menit)</h3>
+            <TabelHari judul="Problem" kunci="problem" baris={problem} hari={periode.hari} />
         </div>
     );
 }
@@ -1114,42 +1116,67 @@ function Batang({ judul, data, fmt = angka, terbalik = false }) {
 
 function ParetoBulan({ rows, zona }) {
     const [pilih, setPilih] = useState('');
-    const saring = pilih ? rows.filter((r) => String(r.zona) === pilih) : rows;
+
+    // sama dengan cara masterProblemMesin mencocokkan nama (abaikan huruf besar/kecil & spasi ganda)
+    const rapikan = (s) => String(s || '-').trim().replace(/\s+/g, ' ').toLowerCase();
     const grup = {};
-    saring.forEach((r) => {
-        const kunci = `${r.zona}|${String(r.problem || '-').trim().toUpperCase()}`;
-        grup[kunci] ??= { kunci, zona: r.zona, problem: r.problem || '-', menit: 0, kali: 0 };
-        grup[kunci].menit += Number(r.menit) || 0;
-        grup[kunci].kali += 1;
-    });
-    const total = saring.reduce((a, r) => a + (Number(r.menit) || 0), 0);
-    const top = Object.values(grup).sort((a, b) => b.menit - a.menit || b.kali - a.kali).slice(0, 10);
-    const maks = Math.max(top[0]?.menit || 0, 1);
+    const ambil = (kodeZona, problem) => {
+        const kunci = `${kodeZona}|${rapikan(problem)}`;
+        grup[kunci] ??= { kunci, zona: kodeZona, problem: problem || '-', menit: 0, kali: 0 };
+        return grup[kunci];
+    };
+
+    // 1. semua problem master masuk dulu dengan nilai 0
+    zona
+        .filter((z) => !pilih || String(z.kode) === pilih)
+        .forEach((z) => gabungProblem(String(z.kode), [], 0).forEach((p) => ambil(String(z.kode), p.problem)));
+
+    // 2. isi dari RRF bulan ini (problem di luar master ikut ditambahkan)
+    rows
+        .filter((r) => !pilih || String(r.zona) === pilih)
+        .forEach((r) => {
+            const g = ambil(String(r.zona), r.problem);
+            g.menit += Number(r.menit) || 0;
+            g.kali += 1;
+        });
+
+    // paling sering di atas; kalau sama, menit terbesar dulu
+    const daftar = Object.values(grup).sort((a, b) => b.kali - a.kali || b.menit - a.menit);
+    const totalKali = daftar.reduce((a, p) => a + p.kali, 0);
+    const maks = Math.max(daftar[0]?.kali || 0, 1);
     let kumulatif = 0;
 
     return (
         <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-xs font-semibold text-slate-700">Pareto 10 terbesar (menit, kali, kumulatif)</h4>
+                <h4 className="text-xs font-semibold text-slate-700">Pareto problem (paling sering · menit, kali, kumulatif)</h4>
                 <div className="flex flex-wrap gap-1">
                     {[{ kode: '', label: 'Semua' }, ...zona].map((z) => (
                         <button key={z.kode} type="button" onClick={() => setPilih(String(z.kode))} className={`cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold ${pilih === String(z.kode) ? 'bg-slate-800 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>{z.label}</button>
                     ))}
                 </div>
             </div>
-            {!top.length && <p className="py-4 text-center text-xs text-slate-400">Tidak ada problem di zona ini.</p>}
-            <ol className="space-y-1">
-                {top.map((p, i) => {
-                    kumulatif += p.menit;
+
+            {!daftar.length && <p className="py-4 text-center text-xs text-slate-400">Tidak ada problem di zona ini.</p>}
+
+            {/* tinggi pas 10 baris, sisanya di-scroll */}
+            <ol key={pilih} className="max-h-[236px] space-y-1 overflow-y-auto pr-2">
+                {daftar.map((p, i) => {
+                    kumulatif += p.kali;
+                    const label = zona.find((z) => String(z.kode) === String(p.zona))?.label;
+
                     return (
-                        <li key={p.kunci} className="grid grid-cols-[16px_minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2 text-[11px]" title={p.problem}>
+                        <li key={p.kunci} className="grid h-5 grid-cols-[24px_minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2 text-[11px]" title={`${p.problem}${label ? ` · ${label}` : ''}`}>
                             <span className="text-slate-400">{i + 1}</span>
-                            <span className="truncate text-slate-700">{p.problem}</span>
+                            <span className="truncate text-slate-700">
+                                {p.problem}
+                                {!pilih && <span className="text-slate-400"> · Z{p.zona}</span>}
+                            </span>
                             <span className="h-2.5">
-                                <span className="block h-full rounded-r" style={{ width: `${(p.menit / maks) * 100}%`, background: warnaZona(p.zona ?? 'lama') }} />
+                                <span className="block h-full rounded-r" style={{ width: `${(p.kali / maks) * 100}%`, background: warnaZona(p.zona ?? 'lama') }} />
                             </span>
                             <span className="min-w-[88px] whitespace-nowrap text-right tabular-nums text-slate-400">
-                                <b className="text-slate-800">{angka(p.menit)}</b> · {p.kali}x · {total ? Math.round((kumulatif / total) * 100) : 0}%
+                                <b className="text-slate-800">{angka(p.menit)}</b> · {p.kali}x · {p.kali ? Math.round((kumulatif / totalKali) * 100) : 0}%
                             </span>
                         </li>
                     );
@@ -1261,6 +1288,14 @@ function WeeklyTab({ data, periode, bisaEdit, peran, kategori }) {
     );
 }
 
+const MENU_UNDUH_EXCEL = [
+    ['reduce_pareto', 'Reduce Pareto Problem Mesin'],
+    ['downtime_sc2', 'Down Time Mesin SC2'],
+    ['resume_downtime', 'Resume Downtime Tahunan'],
+    ['weekly_1', 'Weekly Efisiensi Lantai 1'],
+    ['weekly_2', 'Weekly Efisiensi Lantai 2'],
+];
+
 function MenuUnduh({ onPilih }) {
     const [buka, setBuka] = useState(false);
 
@@ -1270,11 +1305,40 @@ function MenuUnduh({ onPilih }) {
                 <Download className="h-4 w-4" /> Unduh <ChevronDown className="h-3.5 w-3.5" />
             </button>
             {buka && (
-                <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
-                    {[['excel', 'Laporan bulanan (Excel)'], ['weekly', 'Weekly report (cetak / PDF)'], ['semua', 'Unduh semua']].map(([k, l]) => (
-                        <button key={k} type="button" onClick={() => { setBuka(false); onPilih(k); }} className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50">{l}</button>
-                    ))}
-                </div>
+                <>
+                    <div className="fixed inset-0 z-30" onClick={() => setBuka(false)} />
+                    <div className="absolute right-0 z-40 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                        <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Export Excel</p>
+                        {MENU_UNDUH_EXCEL.map(([k, l]) => (
+                            <button
+                                key={k}
+                                type="button"
+                                onClick={() => { setBuka(false); onPilih(k); }}
+                                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700"
+                            >
+                                <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                <span>{l}</span>
+                            </button>
+                        ))}
+                        <div className="my-1 border-t border-slate-100" />
+                        <button
+                            type="button"
+                            onClick={() => { setBuka(false); onPilih('weekly_pdf'); }}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                            <Printer className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                            <span>Weekly report (cetak / PDF)</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => { setBuka(false); onPilih('semua'); }}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                        >
+                            <Download className="h-3.5 w-3.5 shrink-0" />
+                            <span>Unduh semua Excel</span>
+                        </button>
+                    </div>
+                </>
             )}
         </div>
     );
@@ -1351,17 +1415,37 @@ export default function Index({
         return () => clearTimeout(t);
     }, [cetak, tab, weeklySiap]);
 
-    const unduh = (pilihan) => {
-        if (pilihan !== 'weekly') {
-            const a = document.createElement('a');
-            a.href = `/mtc/laporan/export?${new URLSearchParams({ tahun: filters.tahun, bulan: filters.bulan })}`;
-            a.download = '';
-            a.click();
+    const unduhUrl = (jenis) => {
+        const params = { tahun: filters.tahun, bulan: filters.bulan };
+        if (jenis === 'weekly_1') {
+            return `/mtc/laporan/export?${new URLSearchParams({ ...params, jenis: 'weekly', lantai: 1 })}`;
         }
-        if (pilihan !== 'excel') {
+        if (jenis === 'weekly_2') {
+            return `/mtc/laporan/export?${new URLSearchParams({ ...params, jenis: 'weekly', lantai: 2 })}`;
+        }
+        return `/mtc/laporan/export?${new URLSearchParams({ ...params, jenis })}`;
+    };
+
+    const picuUnduh = (url) => {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '';
+        a.click();
+    };
+
+    const unduh = (pilihan) => {
+        if (pilihan === 'weekly_pdf') {
             setTab('weekly');
             setCetak(true);
+            return;
         }
+        if (pilihan === 'semua') {
+            MENU_UNDUH_EXCEL.forEach(([k], idx) => {
+                setTimeout(() => picuUnduh(unduhUrl(k)), idx * 450);
+            });
+            return;
+        }
+        picuUnduh(unduhUrl(pilihan));
     };
 
     useEffect(() => {

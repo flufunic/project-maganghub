@@ -1,4 +1,5 @@
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 import NotifPengiriman from '@/Components/NotifPengiriman';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
@@ -292,9 +293,10 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
                             onClick={() => setShowSidebar(true)}
                             title="Buka menu"
                             aria-label="Buka menu"
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white outline-none transition hover:bg-white/20 active:scale-95 focus-visible:ring-4 focus-visible:ring-white/30"
+                            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white outline-none transition hover:bg-white/20 active:scale-95 focus-visible:ring-4 focus-visible:ring-white/30"
                         >
                             <Icon name="menu" className="h-5 w-5" />
+                            <HamburgerBadge open={showSidebar} />
                         </button>
 
                         <div className="min-w-0">

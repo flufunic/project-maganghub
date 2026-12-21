@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 import ConfirmModal from '@/Components/ConfirmModal';
 
 const BASE = '/checksheet-preventif';
@@ -925,9 +926,10 @@ export default function Show({
                             type="button"
                             onClick={() => setShowSidebar(true)}
                             aria-label="Buka menu"
-                            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-lg text-white transition hover:bg-white/20"
+                            className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-lg text-white transition hover:bg-white/20"
                         >
                             ☰
+                            <HamburgerBadge open={showSidebar} />
                         </button>
                         <div className="min-w-0 flex-1">
                             <h1 className="truncate text-base font-semibold text-white sm:text-lg">

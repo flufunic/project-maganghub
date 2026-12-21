@@ -11,9 +11,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Semua data dashboard Check Sheet (tahunan, Januari - Desember).
  *
- *  rutin / laporan / total : pengecekan harian, satuan MESIN-HARI
+ *  rutin / laporan / total : pengecekan harian, satuan MESIN per bulan
  *                            (mesin lengkap = SEMUA item harian dalam SATU shift/grup
- *                             (A atau B) hari itu dicentang)
+ *                             (A atau B) pada minimal 1 hari kerja dicentang)
  *  abn / terbuka / kpi     : abnormality (per bulan, yang masih terbuka)
  *  kwh, planact, monitoring: per tipe, masing-masing punya 'persen_bulan'
  *                            (array 12 nilai, null = tidak ada kewajiban)
@@ -100,12 +100,11 @@ class CheckSheetDashboardExtra
     // =====================================================
     // RUTIN + ABNORMALITY
     //
-    // Satuan = MESIN-HARI, bukan item. Satu mesin pada satu hari kerja
-    // "lengkap" kalau SEMUA item harian dalam SALAH SATU shift/grup (A atau B)
-    // yang sudah ada hari itu dicentang. Shift lain boleh kosong.
+    // Satu mesin pada satu hari kerja "lengkap" kalau SEMUA item harian dalam
+    // SALAH SATU shift/grup (A atau B) yang sudah ada hari itu dicentang.
     //  - divisi dihitung sejak bulan pertama ada centang
+    //  - centang mundur (sebelum item diinput) tetap dihitung
     //  - "Mesin sudah dicek hari ini": penyebut = SEMUA check sheet harian
-    //  - hari ini TIDAK masuk persen, tampil terpisah (belum_hari_ini)
     //  - hanya item harian; item mingguan / bulanan tidak ikut dihitung
     // =====================================================
 
@@ -181,6 +180,34 @@ class CheckSheetDashboardExtra
         }
         unset($s);
 
+        // tanggal centang pertama tiap check sheet
+        $awalIsi = $dasar(
+            DB::table('check_sheet_checklists as c')
+                ->join('check_sheet_items as i', 'i.id', '=', 'c.check_sheet_item_id')
+                ->join('check_sheets as s', 's.id', '=', 'i.check_sheet_id')
+        )
+            ->where('c.status', 1)
+            ->groupBy('i.check_sheet_id')
+            ->selectRaw('i.check_sheet_id as sid, MIN(DATE(c.tanggal)) as tgl')
+            ->pluck('tgl', 'sid');
+
+        // kalau sudah dicentang sebelum item dibuat, mundurkan tanggal item awalnya
+        foreach ($sheet as $sid => &$s) {
+            $first = (string) ($awalIsi[$sid] ?? '');
+            $asli = min(array_map(fn ($l) => $l[0], $s['dibuat']));
+
+            if ($first === '' || $first >= $asli) {
+                continue;
+            }
+
+            foreach ($s['dibuat'] as &$list) {
+                $list = array_map(fn ($x) => $x === $asli ? $first : $x, $list);
+                sort($list);
+            }
+            unset($list);
+        }
+        unset($s);
+
         // jumlah item yang sudah ada pada tanggal $d (untuk satu shift)
         $wajibPada = function (array $dibuat, string $d): int {
             $n = 0;
@@ -239,7 +266,6 @@ class CheckSheetDashboardExtra
             $isi[$r->sid][(string) $r->tgl][$r->shf] = (int) $r->n;
         }
 
-        // ---------- hitung mesin-hari per divisi per bulan ----------
         $peta = CheckSheetController::petaHariKerjaTahun($tahun);
 
         // bulan pertama yang ada centang, per divisi (bulan sebelum itu dibiarkan kosong)
@@ -298,9 +324,8 @@ class CheckSheetDashboardExtra
         $belumDipakai = 0;
 
         // Satuan = MESIN (check sheet). Per bulan:
-        //   penyebut   = semua check sheet harian di divisi (sudah punya item di bulan itu)
-        //   pembilang  = check sheet yang SUDAH DIISI di bulan itu, yaitu minimal 1 hari kerja
-        //                di mana salah satu shift/grup (A atau B) semua itemnya tercentang.
+        //   penyebut  = semua check sheet harian di divisi (sudah punya item di bulan itu)
+        //   pembilang = check sheet yang sudah lengkap minimal 1 hari kerja di bulan itu
         $bulanAkhir = $tahun < (int) $hariIni->year ? 12 : ($tahun === (int) $hariIni->year ? $hariIni->month : 0);
 
         foreach ($sheet as $sid => $s) {
@@ -316,7 +341,6 @@ class CheckSheetDashboardExtra
                 continue;
             }
 
-            // bulan-bulan di mana mesin ini sudah diisi lengkap (minimal 1 hari)
             $lengkap = [];
 
             foreach ($peta as $t => $kerja) {
@@ -365,7 +389,8 @@ class CheckSheetDashboardExtra
             $dibuat = $k->dibuat ? substr((string) $k->dibuat, 0, 10) : $awal;
 
             for ($m = (int) substr($mulai, 5, 2); $m <= $bulanAkhir; $m++) {
-                if ($dibuat > sprintf('%04d-%02d-31', $tahun, $m)) {
+                // belum dibuat di bulan itu DAN tidak ada isian -> tidak ditagih
+                if ($dibuat > sprintf('%04d-%02d-31', $tahun, $m) && ! isset($khIsi[$k->sid][$m])) {
                     continue;
                 }
 
@@ -673,6 +698,9 @@ class CheckSheetDashboardExtra
                 'mesin' => $mesin,
                 'dibuat' => $r->dibuat_item ? substr((string) $r->dibuat_item, 0, 10) : $awal,
             ];
+
+            // pembacaan mundur (sebelum item diinput) tetap dihitung
+            $info[$kunci]['dibuat'] = min($info[$kunci]['dibuat'], $tgl);
 
             $bacaTahun[$kunci][$tgl] = true;
 
@@ -1036,14 +1064,17 @@ class CheckSheetDashboardExtra
             $dibuat = $it->created_at ? substr((string) $it->created_at, 0, 10) : '0000-00-00';
 
             foreach ($blocks as $b) {
-                if ($b['akhir'] >= $hariIniStr || $b['akhir'] < $dibuat) {
+                $m = $b['bulan'];
+                $terisi = ($minggu[$it->id][$m][$b['week']] ?? null) !== null;
+
+                // minggu sebelum item dibuat hanya dihitung kalau memang diisi
+                if ($b['akhir'] >= $hariIniStr || ($b['akhir'] < $dibuat && ! $terisi)) {
                     continue;
                 }
 
-                $m = $b['bulan'];
                 $agg[$m]['w'] = ($agg[$m]['w'] ?? 0) + 1;
 
-                if (($minggu[$it->id][$m][$b['week']] ?? null) !== null) {
+                if ($terisi) {
                     $agg[$m]['i'] = ($agg[$m]['i'] ?? 0) + 1;
                 }
             }

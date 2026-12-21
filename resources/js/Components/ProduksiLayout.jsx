@@ -4,6 +4,7 @@ import { Bell, BellOff, FileText, Menu, X } from 'lucide-react';
 import FlashToast from './FlashToast';
 import SidebarMtcAdmin from './SidebarMtcAdmin';
 import SidebarMtcPimpinan from './SidebarMtcPimpinan';
+import HamburgerBadge from './HamburgerBadge';
 
 const BADGE = {
     diajukan: 'bg-amber-100 text-amber-800 border-amber-200',
@@ -331,9 +332,10 @@ export default function ProduksiLayout({
                                     onClick={() => setSidebarOpen(true)}
                                     aria-label="Buka menu"
                                     title="Buka menu"
-                                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-all duration-200 hover:bg-white/20 active:scale-95"
+                                    className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-all duration-200 hover:bg-white/20 active:scale-95"
                                 >
                                     <Menu className="h-5 w-5" strokeWidth={2} />
+                                    <HamburgerBadge open={sidebarOpen} />
                                 </button>
                             )}
 

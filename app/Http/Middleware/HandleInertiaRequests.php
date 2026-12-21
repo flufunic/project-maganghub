@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\RrfNotification;
+use App\Services\SidebarNotificationService;
 use App\Support\Waktu;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -84,6 +85,8 @@ class HandleInertiaRequests extends Middleware
                     'jumlah_belum_dibaca' => 0,
                     'daftar' => [],
                 ],
+
+            'sidebarNotifications' => fn () => app(SidebarNotificationService::class)->forUser($user),
 
         ];
     }

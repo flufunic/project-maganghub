@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 import ConfirmModal from '@/Components/ConfirmModal';
 
 const months = [
@@ -195,12 +196,13 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
                         <button
                             type="button"
                             onClick={() => setShowSidebar(true)}
-                            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-white/15 text-white transition hover:bg-white/25"
+                            className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-white/15 text-white transition hover:bg-white/25"
                             aria-label="Buka menu"
                         >
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-5 w-5">
                                 <path d="M4 6h16M4 12h16M4 18h16" />
                             </svg>
+                            <HamburgerBadge open={showSidebar} />
                         </button>
 
                         <div className="min-w-0 flex-1">

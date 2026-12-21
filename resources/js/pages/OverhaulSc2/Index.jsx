@@ -1,8 +1,15 @@
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 import ConfirmModal from '@/Components/ConfirmModal';
 import MesinFormModal from '@/Components/MesinFormModal';
 import DokumenModal from '@/Components/DokumenModal';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, {
+    memo,
+    useCallback,
+    useEffect,
+    useMemo,
+    useState,
+} from 'react';
 import { Head, router } from '@inertiajs/react';
 
 /* ------------------------------------------------------------------
@@ -57,7 +64,7 @@ const ICONS = {
     },
 };
 
-function Icon({ type, className = 'h-4 w-4' }) {
+const Icon = memo(function Icon({ type, className = 'h-4 w-4' }) {
     const icon = ICONS[type];
 
     if (!icon) {
@@ -81,19 +88,26 @@ function Icon({ type, className = 'h-4 w-4' }) {
             ))}
         </svg>
     );
-}
+});
 
 /* ------------------------------------------------------------------
-| STYLE TOKENS
+| STYLE TOKENS (shadow ringan, 1 lapis)
 ------------------------------------------------------------------ */
 const card =
-    'rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_40px_-12px_rgba(15,23,42,0.12)]';
+    'rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.08)]';
 
 const selectClass =
-    'h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10';
+    'h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none transition-colors hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10';
 
 const inputClass =
-    'w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:bg-white';
+    'w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-700 outline-none transition-colors placeholder:text-slate-400 hover:border-slate-300 focus:bg-white';
+
+/* Latar statis: gradient biasa, tanpa blur / animasi / layer fixed */
+const pageBackground = {
+    backgroundImage:
+        'radial-gradient(600px circle at 0% 0%, rgba(147,197,253,.28), transparent 70%), radial-gradient(640px circle at 100% 6%, rgba(165,180,252,.22), transparent 70%)',
+    backgroundRepeat: 'no-repeat',
+};
 
 /* Label kecil + kontrol */
 function Field({ label, children }) {
@@ -105,14 +119,14 @@ function Field({ label, children }) {
     );
 }
 
-/* Cangkang modal: backdrop blur + animasi pop */
+/* Cangkang modal (tanpa backdrop-blur) */
 function ModalShell({ z = 'z-[90]', maxW = 'max-w-lg', onBackdrop, children }) {
     return (
         <div
             onMouseDown={(e) => {
                 if (e.target === e.currentTarget) onBackdrop?.();
             }}
-            className={`idx-fade fixed inset-0 ${z} flex items-center justify-center overflow-y-auto bg-slate-950/50 px-4 py-6 backdrop-blur-sm`}
+            className={`idx-fade fixed inset-0 ${z} flex items-center justify-center overflow-y-auto bg-slate-950/60 px-4 py-6`}
         >
             <div
                 role="dialog"
@@ -153,7 +167,7 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
             <button
                 type="button"
                 onClick={onClose}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-100 hover:text-slate-500"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-slate-100 hover:text-slate-500"
                 aria-label="Tutup"
             >
                 <Icon type="close" className="h-4 w-4" />
@@ -178,24 +192,24 @@ function ScheduleMark({ type, checked, onToggle, title }) {
             aria-checked={checked}
             title={title}
             onClick={onToggle}
-            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-blue-400 active:scale-90 ${
+            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                 checked
                     ? isPlan
                         ? 'border-blue-300 bg-blue-50 text-blue-500'
-                        : 'border-emerald-500 bg-gradient-to-br from-emerald-400 to-green-600 text-white shadow-sm shadow-emerald-500/30'
+                        : 'border-emerald-500 bg-gradient-to-br from-emerald-400 to-green-600 text-white'
                     : isPlan
                     ? 'border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50'
                     : 'border-slate-200 bg-white hover:border-emerald-300 hover:bg-emerald-50'
             }`}
         >
-            {checked && isPlan && <span className="idx-check text-lg font-bold leading-none">○</span>}
-            {checked && !isPlan && <Icon type="check" className="idx-check h-4 w-4" />}
+            {checked && isPlan && <span className="text-lg font-bold leading-none">○</span>}
+            {checked && !isPlan && <Icon type="check" className="h-4 w-4" />}
         </button>
     );
 }
 
 /* ------------------------------------------------------------------
-| KONSTANTA
+| KONSTANTA & HELPER MURNI
 ------------------------------------------------------------------ */
 const MONTHS = [
     'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
@@ -224,6 +238,234 @@ const formatStandar = (mesin) => {
 };
 
 const delay = (ms) => ({ animationDelay: `${ms}ms` });
+
+const scheduleKey = (item, bulan, minggu) => `${item}-${bulan}-${minggu}`;
+
+/* Rowspan grup (No + Mesin digabung per mesin; tiap data = 2 baris: Plan + Act) */
+const computeGroupSpans = (data) => {
+    const spans = new Array(data.length).fill(0);
+    let i = 0;
+
+    while (i < data.length) {
+        let j = i + 1;
+
+        while (j < data.length && data[j].mesin === data[i].mesin) {
+            j++;
+        }
+
+        spans[i] = (j - i) * 2;
+        i = j;
+    }
+
+    return spans;
+};
+
+/* ------------------------------------------------------------------
+| BARIS MESIN (memo)
+| Hanya re-render kalau datanya sendiri berubah, bukan tiap modal/toast.
+------------------------------------------------------------------ */
+const MesinRows = memo(function MesinRows({
+    mesin,
+    nomor,
+    groupSpan,
+    currentMonth,
+    onToggle,
+    onCatatan,
+    onEdit,
+    onDelete,
+    onDokumen,
+}) {
+    const docCount = mesin.dokumens?.length ?? 0;
+
+    // Lookup jadwal O(1) per sel (dulu .find ke seluruh array untuk tiap sel)
+    const scheduleMap = useMemo(() => {
+        const map = new Map();
+
+        (mesin.schedules ?? []).forEach((s) => {
+            map.set(scheduleKey(s.item, Number(s.bulan), Number(s.minggu)), s);
+        });
+
+        return map;
+    }, [mesin.schedules]);
+
+    return (
+        <>
+            {ITEMS.map((item, itemIndex) => {
+                const isPlan = item === 'plan';
+                const rowLine = isPlan ? 'border-slate-100' : 'border-slate-200';
+
+                return (
+                    <tr
+                        key={item}
+                        className={isPlan ? 'hover:bg-blue-50/40' : 'hover:bg-emerald-50/30'}
+                    >
+                        {/* NO + MESIN: digabung per mesin */}
+                        {itemIndex === 0 && groupSpan > 0 && (
+                            <>
+                                <td
+                                    rowSpan={groupSpan}
+                                    className="border-b border-r border-slate-100 bg-slate-50/80 px-4 py-3 text-center align-middle font-medium text-slate-500"
+                                >
+                                    {nomor}
+                                </td>
+                                <td
+                                    rowSpan={groupSpan}
+                                    className="border-b border-r border-slate-100 bg-slate-50/80 px-4 py-3 text-center align-middle font-semibold uppercase text-slate-700"
+                                >
+                                    {mesin.mesin}
+                                </td>
+                            </>
+                        )}
+
+                        {/* NAMA, TOTAL, STANDAR, DOKUMEN (gabung Plan+Act) */}
+                        {itemIndex === 0 && (
+                            <>
+                                <td
+                                    rowSpan={2}
+                                    className="border-b border-r border-slate-100 px-4 py-3 text-left align-middle font-medium text-slate-800"
+                                >
+                                    {mesin.nama}
+                                </td>
+                                <td
+                                    rowSpan={2}
+                                    className="border-b border-r border-slate-100 px-4 py-3 text-center align-middle text-slate-600"
+                                >
+                                    {mesin.total_mesin}
+                                </td>
+                                <td
+                                    rowSpan={2}
+                                    className="border-b border-r border-slate-100 px-4 py-3 text-center align-middle whitespace-nowrap text-slate-600"
+                                >
+                                    {formatStandar(mesin)}
+                                </td>
+                                <td
+                                    rowSpan={2}
+                                    className="border-b border-r border-slate-100 px-3 py-3 text-center align-middle"
+                                >
+                                    <button
+                                        type="button"
+                                        title="Lihat / unggah dokumen"
+                                        onClick={() => onDokumen(mesin.id)}
+                                        className={`inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border py-1 pl-3 pr-1.5 text-xs font-semibold transition-colors ${
+                                            docCount > 0
+                                                ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                                                : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        <Icon type="file" className="h-3.5 w-3.5" />
+                                        <span>Dokumen</span>
+                                        <span
+                                            className={`flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-none ${
+                                                docCount > 0
+                                                    ? 'bg-blue-600 text-white'
+                                                    : 'bg-slate-200 text-slate-500'
+                                            }`}
+                                        >
+                                            {docCount}
+                                        </span>
+                                    </button>
+                                </td>
+                            </>
+                        )}
+
+                        {/* ITEM */}
+                        <td className={`border-b border-r ${rowLine} px-3 py-2 text-center align-middle`}>
+                            <span
+                                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide ${
+                                    isPlan ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'
+                                }`}
+                            >
+                                {isPlan ? 'PLAN' : 'ACT'}
+                            </span>
+                        </td>
+
+                        {/* 12 BULAN x 4 MINGGU */}
+                        {MONTHS.map((_, monthIndex) =>
+                            WEEKS.map((week) => {
+                                const bulan = monthIndex + 1;
+                                const schedule = scheduleMap.get(scheduleKey(item, bulan, week));
+                                const checked = Boolean(schedule?.checked);
+                                const hasCatatan = Boolean(
+                                    schedule?.catatan && String(schedule.catatan).trim() !== ''
+                                );
+
+                                return (
+                                    <td
+                                        key={`${bulan}-${week}`}
+                                        className={`border-b border-r ${rowLine} px-1.5 py-1.5 text-center ${
+                                            checked
+                                                ? isPlan
+                                                    ? 'bg-blue-50/60'
+                                                    : 'bg-emerald-50/70'
+                                                : monthIndex === currentMonth
+                                                ? 'bg-blue-50/30'
+                                                : ''
+                                        }`}
+                                    >
+                                        <div className="flex flex-col items-center gap-0.5">
+                                            <ScheduleMark
+                                                type={item}
+                                                checked={checked}
+                                                onToggle={() => onToggle(mesin, item, bulan, week, checked)}
+                                                title={`${isPlan ? 'Plan' : 'Act'} ${MONTHS_FULL[monthIndex]} minggu ${week}`}
+                                            />
+
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    onCatatan(mesin, item, bulan, week, schedule?.catatan ?? '')
+                                                }
+                                                className={`relative cursor-pointer rounded p-0.5 ${
+                                                    hasCatatan
+                                                        ? 'text-blue-600'
+                                                        : 'text-slate-300 hover:text-slate-500'
+                                                }`}
+                                                title={hasCatatan ? 'Lihat catatan' : 'Tambah catatan'}
+                                            >
+                                                <Icon type="note" className="h-3.5 w-3.5" />
+                                                {hasCatatan && (
+                                                    <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white bg-red-500" />
+                                                )}
+                                            </button>
+                                        </div>
+                                    </td>
+                                );
+                            })
+                        )}
+
+                        {/* AKSI */}
+                        {itemIndex === 0 && (
+                            <td
+                                rowSpan={2}
+                                className="w-[96px] min-w-[96px] border-b border-slate-100 px-3 py-3 align-middle"
+                            >
+                                <div className="flex items-center justify-center gap-2">
+                                    <button
+                                        type="button"
+                                        title="Edit data"
+                                        onClick={() => onEdit(mesin)}
+                                        className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-blue-50 text-blue-600 transition-colors hover:bg-blue-600 hover:text-white"
+                                    >
+                                        <Icon type="edit" className="h-4 w-4" />
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        title="Hapus data"
+                                        onClick={() => onDelete(mesin)}
+                                        className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-red-50 text-red-600 transition-colors hover:bg-red-600 hover:text-white"
+                                    >
+                                        <Icon type="trash" className="h-4 w-4" />
+                                    </button>
+                                </div>
+                            </td>
+                        )}
+                    </tr>
+                );
+            })}
+        </>
+    );
+});
 
 export default function Index({ mesins = [], satuans = [], tahun, flash }) {
     // =========================
@@ -267,6 +509,12 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
         return () => clearTimeout(timer);
     }, [showSuccess]);
 
+    const closeCatatan = () => {
+        setCatatanModal(null);
+        setCatatan('');
+        setSavingCatatan(false);
+    };
+
     // ESC menutup modal catatan
     useEffect(() => {
         if (!catatanModal) return;
@@ -280,36 +528,20 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
     }, [catatanModal]);
 
     // =========================
-    // HELPER DATA JADWAL
+    // DATA TURUNAN (di-memo)
     // =========================
-    const findSchedule = (mesin, item, bulan, minggu) =>
-        mesin.schedules?.find(
-            (s) =>
-                s.item === item &&
-                Number(s.bulan) === bulan &&
-                Number(s.minggu) === minggu
-        );
-
-    // Rowspan grup (No + Mesin digabung per mesin, tiap baris data = 2 baris: Plan + Act)
-    const getGroupRowSpan = (data, index) => {
-        const current = data[index].mesin;
-
-        if (index > 0 && data[index - 1].mesin === current) return 0;
-
-        let count = 1;
-        for (let i = index + 1; i < data.length; i++) {
-            if (data[i].mesin === current) count++;
-            else break;
-        }
-
-        return count * 2;
-    };
+    const groupSpans = useMemo(() => computeGroupSpans(mesins), [mesins]);
 
     // Nomor urut otomatis per mesin mengikuti urutan tampil
-    const nomorMesin = new Map();
-    mesins.forEach((m) => {
-        if (!nomorMesin.has(m.mesin)) nomorMesin.set(m.mesin, nomorMesin.size + 1);
-    });
+    const nomorMesin = useMemo(() => {
+        const map = new Map();
+
+        mesins.forEach((m) => {
+            if (!map.has(m.mesin)) map.set(m.mesin, map.size + 1);
+        });
+
+        return map;
+    }, [mesins]);
 
     // Ringkasan Plan vs Act (hanya tampilan)
     const totals = useMemo(() => {
@@ -348,40 +580,56 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
     };
 
     // =========================
-    // CHECKBOX
+    // HANDLER BARIS (stabil supaya React.memo efektif)
     // =========================
-    const toggleCheck = (mesin, item, bulan, minggu) => {
-        const current = findSchedule(mesin, item, bulan, minggu);
+    const handleToggle = useCallback(
+        (mesin, item, bulan, minggu, checked) => {
+            router.post(
+                `/overhaul-sc2/${mesin.id}/schedule`,
+                {
+                    item,
+                    tahun: selectedYear,
+                    bulan,
+                    minggu,
+                    checked: !checked,
+                },
+                { preserveScroll: true }
+            );
+        },
+        [selectedYear]
+    );
 
-        router.post(
-            `/overhaul-sc2/${mesin.id}/schedule`,
-            {
-                item,
-                tahun: selectedYear,
-                bulan,
-                minggu,
-                checked: !(current?.checked ?? false),
+    const handleOpenCatatan = useCallback((mesin, item, bulan, minggu, catatanAwal) => {
+        setCatatanModal({ mesin, item, bulan, minggu });
+        setCatatan(catatanAwal ?? '');
+    }, []);
+
+    const handleOpenEdit = useCallback((mesin) => {
+        setEditingMesin(mesin);
+        setErrors({});
+        setShowForm(true);
+    }, []);
+
+    const handleConfirmDelete = useCallback((mesin) => {
+        setConfirmDialog({
+            title: 'Hapus data?',
+            message: `Apakah kamu yakin ingin menghapus ${mesin.nama}? Data akan disembunyikan dari daftar, tapi tetap tersimpan di database.`,
+            confirmLabel: 'Ya, Hapus',
+            tone: 'red',
+            onConfirm: () => {
+                router.delete(`/overhaul-sc2/${mesin.id}`, {
+                    preserveScroll: true,
+                    onFinish: () => setConfirmDialog(null),
+                });
             },
-            { preserveScroll: true }
-        );
-    };
+        });
+    }, []);
+
+    const handleOpenDokumen = useCallback((id) => setDokumenMesinId(id), []);
 
     // =========================
     // CATATAN
     // =========================
-    const openCatatan = (mesin, item, bulan, minggu) => {
-        const current = findSchedule(mesin, item, bulan, minggu);
-
-        setCatatanModal({ mesin, item, bulan, minggu });
-        setCatatan(current?.catatan ?? '');
-    };
-
-    const closeCatatan = () => {
-        setCatatanModal(null);
-        setCatatan('');
-        setSavingCatatan(false);
-    };
-
     const saveCatatan = () => {
         if (!catatanModal || savingCatatan) return;
 
@@ -404,12 +652,6 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
     // =========================
     const openCreate = () => {
         setEditingMesin(null);
-        setErrors({});
-        setShowForm(true);
-    };
-
-    const openEdit = (mesin) => {
-        setEditingMesin(mesin);
         setErrors({});
         setShowForm(true);
     };
@@ -475,21 +717,6 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
         });
     };
 
-    const confirmDelete = (mesin) => {
-        setConfirmDialog({
-            title: 'Hapus data?',
-            message: `Apakah kamu yakin ingin menghapus ${mesin.nama}? Data akan disembunyikan dari daftar, tapi tetap tersimpan di database.`,
-            confirmLabel: 'Ya, Hapus',
-            tone: 'red',
-            onConfirm: () => {
-                router.delete(`/overhaul-sc2/${mesin.id}`, {
-                    preserveScroll: true,
-                    onFinish: () => setConfirmDialog(null),
-                });
-            },
-        });
-    };
-
     const dokumenMesin = dokumenMesinId ? mesins.find((m) => m.id === dokumenMesinId) : null;
 
     // Kartu ringkasan
@@ -535,25 +762,19 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
             <Head title="Schedule Overhaul Mesin SC2" />
 
             <style>{`
-                @keyframes idxRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+                @keyframes idxRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
                 @keyframes idxFade { from { opacity: 0; } to { opacity: 1; } }
                 @keyframes idxPop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
                 @keyframes idxSlide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
-                @keyframes idxFloat { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(30px,-24px,0) scale(1.08); } }
-                @keyframes idxFloatReverse { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(-34px,22px,0) scale(1.1); } }
-                @keyframes idxShimmer { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
-                @keyframes idxCheck { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.18); } 100% { transform: scale(1); opacity: 1; } }
                 @keyframes idxGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
-                .idx-rise { animation: idxRise .7s cubic-bezier(.22,1,.36,1) both; }
-                .idx-fade { animation: idxFade .25s ease-out both; }
-                .idx-pop { animation: idxPop .4s cubic-bezier(.22,1,.36,1) both; }
-                .idx-slide { animation: idxSlide .45s cubic-bezier(.22,1,.36,1) both; }
-                .idx-float { animation: idxFloat 14s ease-in-out infinite; }
-                .idx-float-reverse { animation: idxFloatReverse 17s ease-in-out infinite; }
-                .idx-shimmer { background-size: 200% 100%; animation: idxShimmer 6s linear infinite; }
-                .idx-check { animation: idxCheck .35s cubic-bezier(.22,1,.36,1) both; }
-                .idx-grow { transform-origin: left; animation: idxGrow .9s .3s cubic-bezier(.22,1,.36,1) both; }
+                /* fill-mode "backwards": setelah selesai, transform dilepas
+                   sehingga elemen besar (tabel) tidak tertahan di layer GPU sendiri */
+                .idx-rise { animation: idxRise .45s cubic-bezier(.22,1,.36,1) backwards; }
+                .idx-fade { animation: idxFade .2s ease-out backwards; }
+                .idx-pop { animation: idxPop .3s cubic-bezier(.22,1,.36,1) backwards; }
+                .idx-slide { animation: idxSlide .35s cubic-bezier(.22,1,.36,1) backwards; }
+                .idx-grow { transform-origin: left; animation: idxGrow .8s .2s cubic-bezier(.22,1,.36,1) backwards; }
 
                 .idx-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
                 .idx-scroll::-webkit-scrollbar-track { background: transparent; }
@@ -561,41 +782,29 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                 .idx-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,.55); }
 
                 @media (prefers-reduced-motion: reduce) {
-                    .idx-rise, .idx-fade, .idx-pop, .idx-slide, .idx-float,
-                    .idx-float-reverse, .idx-shimmer, .idx-check, .idx-grow { animation: none !important; }
+                    .idx-rise, .idx-fade, .idx-pop, .idx-slide, .idx-grow { animation: none !important; }
                 }
             `}</style>
 
-            <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-slate-50 text-slate-800">
-                {/* BACKGROUND */}
-                <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-                    <div className="idx-float absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full bg-blue-300/30 blur-[100px]" />
-                    <div className="idx-float-reverse absolute right-[-100px] top-[8%] h-[440px] w-[440px] rounded-full bg-indigo-300/25 blur-[110px]" />
-                    <div
-                        className="absolute inset-0 opacity-[0.35]"
-                        style={{
-                            backgroundImage: 'radial-gradient(rgba(100,116,139,.22) 1px, transparent 1px)',
-                            backgroundSize: '22px 22px',
-                            maskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                            WebkitMaskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                        }}
-                    />
-                </div>
-
+            <div
+                className="relative flex min-h-screen flex-col overflow-x-hidden bg-slate-50 text-slate-800"
+                style={pageBackground}
+            >
                 {/* =====================================================
                     HEADER
                 ====================================================== */}
-                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-lg shadow-slate-950/20">
+                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-md shadow-slate-950/20">
                     <div className="w-full px-3 py-3 sm:px-5 2xl:px-8">
                         <div className="flex items-center gap-3">
                             <button
                                 type="button"
                                 onClick={() => setShowSidebar(true)}
-                                className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 active:scale-95"
+                                className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-colors hover:bg-white/20 active:scale-95"
                                 title="Menu"
                                 aria-label="Buka menu"
                             >
                                 <Icon type="menu" className="h-5 w-5" />
+                                <HamburgerBadge open={showSidebar} />
                             </button>
 
                             <div className="min-w-0">
@@ -607,8 +816,8 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                         </div>
                     </div>
 
-                    {/* garis aksen bergerak */}
-                    <div className="idx-shimmer h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 via-cyan-300 to-blue-400" />
+                    {/* garis aksen (statis, tidak dianimasikan) */}
+                    <div className="h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 to-cyan-300" />
                 </header>
 
                 {/* =====================================================
@@ -620,8 +829,8 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                         {stats.map((item, i) => (
                             <div
                                 key={item.label}
-                                style={delay(i * 70)}
-                                className={`idx-rise group relative overflow-hidden p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl ${card}`}
+                                style={delay(i * 50)}
+                                className={`idx-rise group relative overflow-hidden p-4 ${card}`}
                             >
                                 <div className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r ${item.tone}`} />
 
@@ -635,7 +844,7 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                                     </div>
 
                                     <span
-                                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110 ${item.soft}`}
+                                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.soft}`}
                                     >
                                         <Icon type={item.icon} className="h-5 w-5" />
                                     </span>
@@ -655,7 +864,7 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                     </div>
 
                     {/* TOOLBAR */}
-                    <div style={delay(280)} className={`idx-rise mb-4 ${card}`}>
+                    <div style={delay(200)} className={`idx-rise mb-4 ${card}`}>
                         <div className="flex flex-col gap-4 px-5 py-4 lg:flex-row lg:items-end lg:justify-between">
                             {/* LEFT - INFO */}
                             <div className="min-w-0">
@@ -711,7 +920,7 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                                 <a
                                     href={`/overhaul-sc2/export?tahun=${selectedYear}`}
                                     title={`Export Schedule Overhaul tahun ${selectedYear} ke Excel`}
-                                    className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-emerald-100 active:translate-y-0"
+                                    className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
                                 >
                                     <Icon type="download" className="h-4 w-4" />
                                     Excel
@@ -720,22 +929,18 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                                 <button
                                     type="button"
                                     onClick={openCreate}
-                                    className="group relative inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/40 active:translate-y-0"
+                                    className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition-shadow hover:shadow-lg hover:shadow-blue-500/40"
                                 >
-                                    <span className="pointer-events-none absolute inset-y-0 -left-full w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent transition-all duration-700 group-hover:left-[150%]" />
-                                    <Icon
-                                        type="plus"
-                                        className="relative h-4 w-4 transition-transform duration-300 group-hover:rotate-90"
-                                    />
-                                    <span className="relative">Tambah</span>
+                                    <Icon type="plus" className="h-4 w-4" />
+                                    <span>Tambah</span>
                                 </button>
                             </div>
                         </div>
                     </div>
 
                     {/* TABLE */}
-                    <div style={delay(360)} className={`idx-rise overflow-hidden ${card}`}>
-                        <div className="idx-scroll overflow-x-auto">
+                    <div style={delay(260)} className={`idx-rise overflow-hidden ${card}`}>
+                        <div className="idx-scroll overflow-x-auto overscroll-x-contain">
                             <table className="w-full border-separate border-spacing-0 text-sm">
                                 <thead className="text-white">
                                     {/* HEADER UTAMA */}
@@ -745,7 +950,7 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                                                 <th
                                                     key={header}
                                                     rowSpan="3"
-                                                    className={`border-b border-r border-white/10 bg-gradient-to-b from-[#0b1a4d] to-[#10266b] px-4 py-3 text-xs font-semibold whitespace-nowrap ${
+                                                    className={`border-b border-r border-white/10 bg-[#0e2060] px-4 py-3 text-xs font-semibold whitespace-nowrap ${
                                                         header === 'Nama'
                                                             ? 'min-w-[220px] text-left'
                                                             : 'text-center'
@@ -767,7 +972,7 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
 
                                         <th
                                             rowSpan="3"
-                                            className="w-[96px] min-w-[96px] border-b border-white/10 bg-gradient-to-b from-[#0b1a4d] to-[#10266b] px-3 py-3 text-center text-xs font-semibold whitespace-nowrap"
+                                            className="w-[96px] min-w-[96px] border-b border-white/10 bg-[#0e2060] px-3 py-3 text-center text-xs font-semibold whitespace-nowrap"
                                         >
                                             Aksi
                                         </th>
@@ -808,210 +1013,20 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
 
                                 <tbody>
                                     {mesins.length > 0 ? (
-                                        mesins.map((mesin, index) => {
-                                            const groupSpan = getGroupRowSpan(mesins, index);
-                                            const docCount = mesin.dokumens?.length ?? 0;
-
-                                            return (
-                                                <React.Fragment key={mesin.id}>
-                                                    {ITEMS.map((item, itemIndex) => {
-                                                        const isPlan = item === 'plan';
-                                                        const rowLine = isPlan ? 'border-slate-100' : 'border-slate-200';
-
-                                                        return (
-                                                            <tr
-                                                                key={item}
-                                                                className={`transition-colors duration-300 ${
-                                                                    isPlan
-                                                                        ? 'hover:bg-blue-50/40'
-                                                                        : 'hover:bg-emerald-50/30'
-                                                                }`}
-                                                            >
-                                                                {/* NO + MESIN: digabung per mesin */}
-                                                                {itemIndex === 0 && groupSpan > 0 && (
-                                                                    <>
-                                                                        <td
-                                                                            rowSpan={groupSpan}
-                                                                            className="border-b border-r border-slate-100 bg-slate-50/80 px-4 py-3 text-center align-middle font-medium text-slate-500"
-                                                                        >
-                                                                            {nomorMesin.get(mesin.mesin)}
-                                                                        </td>
-                                                                        <td
-                                                                            rowSpan={groupSpan}
-                                                                            className="border-b border-r border-slate-100 bg-slate-50/80 px-4 py-3 text-center align-middle font-semibold uppercase text-slate-700"
-                                                                        >
-                                                                            {mesin.mesin}
-                                                                        </td>
-                                                                    </>
-                                                                )}
-
-                                                                {/* NAMA, TOTAL, STANDAR, DOKUMEN (gabung Plan+Act) */}
-                                                                {itemIndex === 0 && (
-                                                                    <>
-                                                                        <td
-                                                                            rowSpan={2}
-                                                                            className="border-b border-r border-slate-100 px-4 py-3 text-left align-middle font-medium text-slate-800"
-                                                                        >
-                                                                            {mesin.nama}
-                                                                        </td>
-                                                                        <td
-                                                                            rowSpan={2}
-                                                                            className="border-b border-r border-slate-100 px-4 py-3 text-center align-middle text-slate-600"
-                                                                        >
-                                                                            {mesin.total_mesin}
-                                                                        </td>
-                                                                        <td
-                                                                            rowSpan={2}
-                                                                            className="border-b border-r border-slate-100 px-4 py-3 text-center align-middle whitespace-nowrap text-slate-600"
-                                                                        >
-                                                                            {formatStandar(mesin)}
-                                                                        </td>
-                                                                        <td
-                                                                            rowSpan={2}
-                                                                            className="border-b border-r border-slate-100 px-3 py-3 text-center align-middle"
-                                                                        >
-                                                                            <button
-                                                                                type="button"
-                                                                                title="Lihat / unggah dokumen"
-                                                                                onClick={() => setDokumenMesinId(mesin.id)}
-                                                                                className={`inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border py-1 pl-3 pr-1.5 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 ${
-                                                                                    docCount > 0
-                                                                                        ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
-                                                                                        : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
-                                                                                }`}
-                                                                            >
-                                                                                <Icon type="file" className="h-3.5 w-3.5" />
-                                                                                <span>Dokumen</span>
-                                                                                <span
-                                                                                    className={`flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-none ${
-                                                                                        docCount > 0
-                                                                                            ? 'bg-blue-600 text-white'
-                                                                                            : 'bg-slate-200 text-slate-500'
-                                                                                    }`}
-                                                                                >
-                                                                                    {docCount}
-                                                                                </span>
-                                                                            </button>
-                                                                        </td>
-                                                                    </>
-                                                                )}
-
-                                                                {/* ITEM */}
-                                                                <td
-                                                                    className={`border-b border-r ${rowLine} px-3 py-2 text-center align-middle`}
-                                                                >
-                                                                    <span
-                                                                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide ${
-                                                                            isPlan
-                                                                                ? 'bg-blue-50 text-blue-600'
-                                                                                : 'bg-emerald-50 text-emerald-600'
-                                                                        }`}
-                                                                    >
-                                                                        {isPlan ? 'PLAN' : 'ACT'}
-                                                                    </span>
-                                                                </td>
-
-                                                                {/* 12 BULAN x 4 MINGGU */}
-                                                                {MONTHS.map((_, monthIndex) =>
-                                                                    WEEKS.map((week) => {
-                                                                        const bulan = monthIndex + 1;
-                                                                        const schedule = findSchedule(
-                                                                            mesin,
-                                                                            item,
-                                                                            bulan,
-                                                                            week
-                                                                        );
-                                                                        const checked = Boolean(schedule?.checked);
-                                                                        const hasCatatan = Boolean(
-                                                                            schedule?.catatan &&
-                                                                                String(schedule.catatan).trim() !== ''
-                                                                        );
-
-                                                                        return (
-                                                                            <td
-                                                                                key={`${bulan}-${week}`}
-                                                                                className={`border-b border-r ${rowLine} px-1.5 py-1.5 text-center transition-colors ${
-                                                                                    checked
-                                                                                        ? isPlan
-                                                                                            ? 'bg-blue-50/60'
-                                                                                            : 'bg-emerald-50/70'
-                                                                                        : monthIndex === currentMonth
-                                                                                        ? 'bg-blue-50/30'
-                                                                                        : ''
-                                                                                }`}
-                                                                            >
-                                                                                <div className="flex flex-col items-center gap-0.5">
-                                                                                    <ScheduleMark
-                                                                                        type={item}
-                                                                                        checked={checked}
-                                                                                        onToggle={() =>
-                                                                                            toggleCheck(mesin, item, bulan, week)
-                                                                                        }
-                                                                                        title={`${
-                                                                                            isPlan ? 'Plan' : 'Act'
-                                                                                        } ${MONTHS_FULL[monthIndex]} minggu ${week}`}
-                                                                                    />
-
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        onClick={() =>
-                                                                                            openCatatan(mesin, item, bulan, week)
-                                                                                        }
-                                                                                        className={`relative cursor-pointer rounded p-0.5 transition hover:scale-110 ${
-                                                                                            hasCatatan
-                                                                                                ? 'text-blue-600'
-                                                                                                : 'text-slate-300 hover:text-slate-500'
-                                                                                        }`}
-                                                                                        title={
-                                                                                            hasCatatan
-                                                                                                ? 'Lihat catatan'
-                                                                                                : 'Tambah catatan'
-                                                                                        }
-                                                                                    >
-                                                                                        <Icon type="note" className="h-3.5 w-3.5" />
-                                                                                        {hasCatatan && (
-                                                                                            <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white bg-red-500" />
-                                                                                        )}
-                                                                                    </button>
-                                                                                </div>
-                                                                            </td>
-                                                                        );
-                                                                    })
-                                                                )}
-
-                                                                {/* AKSI */}
-                                                                {itemIndex === 0 && (
-                                                                    <td
-                                                                        rowSpan={2}
-                                                                        className="w-[96px] min-w-[96px] border-b border-slate-100 px-3 py-3 align-middle"
-                                                                    >
-                                                                        <div className="flex items-center justify-center gap-2">
-                                                                            <button
-                                                                                type="button"
-                                                                                title="Edit data"
-                                                                                onClick={() => openEdit(mesin)}
-                                                                                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-blue-50 text-blue-600 transition-all duration-200 hover:-translate-y-0.5 hover:bg-blue-600 hover:text-white hover:shadow-md hover:shadow-blue-500/30 active:translate-y-0"
-                                                                            >
-                                                                                <Icon type="edit" className="h-4 w-4" />
-                                                                            </button>
-
-                                                                            <button
-                                                                                type="button"
-                                                                                title="Hapus data"
-                                                                                onClick={() => confirmDelete(mesin)}
-                                                                                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-red-50 text-red-600 transition-all duration-200 hover:-translate-y-0.5 hover:bg-red-600 hover:text-white hover:shadow-md hover:shadow-red-500/30 active:translate-y-0"
-                                                                            >
-                                                                                <Icon type="trash" className="h-4 w-4" />
-                                                                            </button>
-                                                                        </div>
-                                                                    </td>
-                                                                )}
-                                                            </tr>
-                                                        );
-                                                    })}
-                                                </React.Fragment>
-                                            );
-                                        })
+                                        mesins.map((mesin, index) => (
+                                            <MesinRows
+                                                key={mesin.id}
+                                                mesin={mesin}
+                                                nomor={nomorMesin.get(mesin.mesin)}
+                                                groupSpan={groupSpans[index]}
+                                                currentMonth={currentMonth}
+                                                onToggle={handleToggle}
+                                                onCatatan={handleOpenCatatan}
+                                                onEdit={handleOpenEdit}
+                                                onDelete={handleConfirmDelete}
+                                                onDokumen={handleOpenDokumen}
+                                            />
+                                        ))
                                     ) : (
                                         <tr>
                                             <td colSpan={56} className="px-6 py-16 text-center">
@@ -1033,8 +1048,8 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                     </div>
                 </main>
 
-                {/* FOOTER */}
-                <footer className="mt-auto border-t border-slate-200/70 bg-white/60 backdrop-blur-xl">
+                {/* FOOTER (tanpa backdrop-blur) */}
+                <footer className="mt-auto border-t border-slate-200/70 bg-white">
                     <div className="flex w-full items-center justify-center px-6 py-3 text-center">
                         <p className="text-xs font-medium text-slate-400">
                             © {new Date().getFullYear()} Schedule Overhaul Mesin SC2
@@ -1084,7 +1099,7 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                                 type="button"
                                 onClick={closeCatatan}
                                 aria-label="Tutup"
-                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
                             >
                                 <Icon type="close" className="h-4 w-4" />
                             </button>
@@ -1117,7 +1132,7 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                         <button
                             type="button"
                             onClick={closeCatatan}
-                            className="cursor-pointer rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-200"
+                            className="cursor-pointer rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200"
                         >
                             Batal
                         </button>
@@ -1126,7 +1141,7 @@ export default function Index({ mesins = [], satuans = [], tahun, flash }) {
                             type="button"
                             onClick={saveCatatan}
                             disabled={savingCatatan}
-                            className="cursor-pointer rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
+                            className="cursor-pointer rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-shadow hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             {savingCatatan ? 'Menyimpan...' : 'Simpan Catatan'}
                         </button>

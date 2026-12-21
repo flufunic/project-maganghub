@@ -1,4 +1,5 @@
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 import React, { useEffect, useState } from 'react';
 import { Head, router, Link } from '@inertiajs/react';
 
@@ -116,18 +117,19 @@ function Background() {
     );
 }
 
-function TopBar({ onMenu, title, subtitle }) {
+function TopBar({ onMenu, title, subtitle, sidebarOpen }) {
     return (
         <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-lg shadow-slate-950/20">
             <div className="flex w-full items-center gap-3 px-3 py-3 sm:px-5 2xl:px-8">
                 <button
                     type="button"
                     onClick={onMenu}
-                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 active:scale-95"
+                    className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 active:scale-95"
                     title="Menu"
                     aria-label="Buka menu"
                 >
                     <Menu size={20} />
+                    <HamburgerBadge open={sidebarOpen} />
                 </button>
 
                 <div className="min-w-0">
@@ -952,6 +954,7 @@ export default function Index({
 
                 <TopBar
                     onMenu={() => setShowSidebar(true)}
+                    sidebarOpen={showSidebar}
                     title="Report Mingguan Preventif"
                     subtitle={`Week ${week} · ${rentangLabel}`}
                 />

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 
 // =========================================================
 // STYLE TOKENS
@@ -643,9 +644,10 @@ export default function Riwayat({ pengirimans = [], divisis = [] }) {
                             type="button"
                             onClick={() => setShowSidebar(true)}
                             aria-label="Buka menu"
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20 active:scale-95 focus:outline-none focus-visible:ring-4 focus-visible:ring-white/30"
+                            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20 active:scale-95 focus:outline-none focus-visible:ring-4 focus-visible:ring-white/30"
                         >
                             <Icon name="menu" className="h-5 w-5" />
+                            <HamburgerBadge open={showSidebar} />
                         </button>
 
                         <div className="min-w-0 flex-1">

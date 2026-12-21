@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 
 /* ------------------------------------------------------------------
 | ICON (header & halaman)
@@ -491,9 +492,10 @@ export default function Dashboard({
                             type="button"
                             onClick={() => setShowSidebar(true)}
                             aria-label="Buka menu"
-                            className="group flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-white/25 hover:shadow-lg"
+                            className="group relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-white/25 hover:shadow-lg"
                         >
                             <Icon type="menu" className="h-5 w-5 transition-transform duration-300 group-hover:scale-110" />
+                            <HamburgerBadge open={showSidebar} />
                         </button>
 
                         <div className="mx-4 hidden h-8 w-px bg-white/20 sm:block" />

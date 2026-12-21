@@ -882,4 +882,8 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
             RrfNotificationController::class,
             'baca',
         ])->name('rrf.notifikasi.baca');
+
+        Route::get('/sidebar-notifications', function (Request $request, \App\Services\SidebarNotificationService $service) {
+            return response()->json($service->forUser($request->user()));
+        })->name('sidebar.notifications');
     });

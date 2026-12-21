@@ -19,7 +19,11 @@ import {
     QrCode,
     ListChecks,
     BarChart3,
+    Bell,
+    Volume2,
+    VolumeX,
 } from 'lucide-react';
+import { useSidebarNotifications } from './SidebarNotificationContext';
 
 /* ------------------------------------------------------------------
 | ICON
@@ -308,7 +312,18 @@ function IconBox({ type, active, small = false }) {
 
 // memo: baris menu tidak dirender ulang kalau props-nya tidak berubah
 // (delayMs berupa angka, bukan object style, supaya memo bisa bekerja)
-const NavRow = React.memo(function NavRow({ item, active, onClose, delayMs, animate = '', small = false, tabIndex }) {
+const NavRow = React.memo(function NavRow({
+    item,
+    active,
+    onClose,
+    delayMs,
+    animate = '',
+    small = false,
+    tabIndex,
+    notifCount = 0,
+}) {
+    const badgeLabel = notifCount > 99 ? '99+' : String(notifCount);
+
     return (
         <Link
             href={item.href}
@@ -345,6 +360,16 @@ const NavRow = React.memo(function NavRow({ item, active, onClose, delayMs, anim
                 </span>
             </span>
 
+            {notifCount > 0 && (
+                <span
+                    title={`${notifCount} notifikasi`}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/90 px-2 py-0.5 text-[11px] font-bold leading-none text-white shadow-sm shadow-rose-950/50 ring-1 ring-rose-300/30"
+                >
+                    <Bell className="h-3 w-3 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+                    <span>{badgeLabel}</span>
+                </span>
+            )}
+
             <Icon
                 type="chevron"
                 className={`h-4 w-4 shrink-0 transition-[transform,opacity,color] duration-200 ${
@@ -364,6 +389,7 @@ const NavRow = React.memo(function NavRow({ item, active, onClose, delayMs, anim
 export default function Sidebar({ open, onClose }) {
     const [showLogoutModal, setShowLogoutModal] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
+    const { counts, soundEnabled, toggleSound } = useSidebarNotifications();
 
     const { url, props } = usePage();
     const user = props.auth?.user;
@@ -467,15 +493,35 @@ export default function Sidebar({ open, onClose }) {
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        title="Tutup"
-                        aria-label="Tutup menu"
-                        className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/[0.06] text-white/70 outline-none transition-[transform,background-color,color] duration-200 hover:rotate-90 hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400/60 active:scale-95"
-                    >
-                        <Icon type="close" className="h-5 w-5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={toggleSound}
+                            title={soundEnabled ? 'Suara notifikasi aktif (klik untuk matikan)' : 'Suara notifikasi nonaktif (klik untuk aktifkan)'}
+                            aria-label={soundEnabled ? 'Matikan suara notifikasi' : 'Aktifkan suara notifikasi'}
+                            className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl outline-none transition-[transform,background-color,color] duration-200 focus-visible:ring-2 focus-visible:ring-sky-400/60 active:scale-95 ${
+                                soundEnabled
+                                    ? 'bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 hover:text-white'
+                                    : 'bg-white/[0.06] text-white/50 hover:bg-white/15 hover:text-white'
+                            }`}
+                        >
+                            {soundEnabled ? (
+                                <Volume2 className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+                            ) : (
+                                <VolumeX className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+                            )}
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            title="Tutup"
+                            aria-label="Tutup menu"
+                            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/[0.06] text-white/70 outline-none transition-[transform,background-color,color] duration-200 hover:rotate-90 hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400/60 active:scale-95"
+                        >
+                            <Icon type="close" className="h-5 w-5" />
+                        </button>
+                    </div>
                 </div>
 
                 {/* MENU */}
@@ -499,6 +545,12 @@ export default function Sidebar({ open, onClose }) {
                                         const childActive = item.children.some((c) => c.match(path));
                                         const parentActive = active || childActive;
                                         const submenuOpen = terbuka.includes(item.key);
+                                        const ownCount = Number(counts?.[item.key]) || 0;
+                                        const childCount = item.children.reduce(
+                                            (acc, c) => acc + (Number(counts?.[c.key]) || 0),
+                                            0
+                                        );
+                                        const parentBadgeCount = submenuOpen ? ownCount : ownCount + childCount;
 
                                         return (
                                             <div key={item.key}>
@@ -509,6 +561,7 @@ export default function Sidebar({ open, onClose }) {
                                                         onClose={onClose}
                                                         animate={anim}
                                                         delayMs={delay()}
+                                                        notifCount={parentBadgeCount}
                                                     />
 
                                                     <button
@@ -544,6 +597,7 @@ export default function Sidebar({ open, onClose }) {
                                                                         active={child.match(path)}
                                                                         onClose={onClose}
                                                                         tabIndex={submenuOpen ? 0 : -1}
+                                                                        notifCount={Number(counts?.[child.key]) || 0}
                                                                     />
                                                                 </div>
                                                             ))}
@@ -563,6 +617,7 @@ export default function Sidebar({ open, onClose }) {
                                                 onClose={onClose}
                                                 delayMs={delay()}
                                                 animate={anim}
+                                                notifCount={Number(counts?.[item.key]) || 0}
                                             />
                                         </div>
                                     );

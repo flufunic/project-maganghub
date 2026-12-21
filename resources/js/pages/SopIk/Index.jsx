@@ -1,5 +1,6 @@
 import Sidebar from '@/Components/Sidebar';
-import React, { useEffect, useMemo, useState } from 'react';
+import HamburgerBadge from '@/Components/HamburgerBadge';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Head, router } from '@inertiajs/react';
 
 /* ------------------------------------------------------------------
@@ -55,7 +56,7 @@ const ICONS = {
     open: { sw: 2, paths: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5'] },
 };
 
-function Icon({ type, className = 'h-4 w-4' }) {
+const Icon = memo(function Icon({ type, className = 'h-4 w-4' }) {
     const icon = ICONS[type];
     if (!icon) return null;
 
@@ -75,25 +76,32 @@ function Icon({ type, className = 'h-4 w-4' }) {
             ))}
         </svg>
     );
-}
+});
 
 /* ------------------------------------------------------------------
-| STYLE TOKENS
+| STYLE TOKENS (shadow ringan, tanpa translate-hover berlebihan)
 ------------------------------------------------------------------ */
 const card =
-    'rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_40px_-12px_rgba(15,23,42,0.12)]';
+    'rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.08)]';
 
 const inputClass =
-    'h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10';
+    'h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-700 outline-none transition-colors placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10';
 
 const btnPrimary =
-    'inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/40 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0';
+    'inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-shadow hover:shadow-lg hover:shadow-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60';
 
 const btnGhost =
-    'cursor-pointer rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50';
+    'cursor-pointer rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-50';
 
 const iconBtn =
-    'inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0';
+    'inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors';
+
+/* Latar statis: gradient biasa, tanpa blur / animasi / layer fixed */
+const pageBackground = {
+    backgroundImage:
+        'radial-gradient(600px circle at 0% 0%, rgba(147,197,253,.28), transparent 70%), radial-gradient(640px circle at 100% 6%, rgba(165,180,252,.22), transparent 70%)',
+    backgroundRepeat: 'no-repeat',
+};
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -178,7 +186,7 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
                 type="button"
                 onClick={onClose}
                 aria-label="Tutup"
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-100 hover:text-slate-500"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-slate-100 hover:text-slate-500"
             >
                 <Icon type="close" className="h-4 w-4" />
             </button>
@@ -188,7 +196,7 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
     );
 }
 
-/* Cangkang modal */
+/* Cangkang modal (tanpa backdrop-blur) */
 function ModalShell({
     title,
     subtitle,
@@ -209,7 +217,7 @@ function ModalShell({
     return (
         <div
             onMouseDown={(e) => closeOnBackdrop && e.target === e.currentTarget && onClose()}
-            className="idx-fade fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-slate-950/50 px-4 py-6 backdrop-blur-sm"
+            className="idx-fade fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-slate-950/60 px-4 py-6"
         >
             <div
                 className={`idx-pop flex max-h-full w-full flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl shadow-slate-950/30 ${
@@ -232,7 +240,7 @@ function ModalShell({
                         type="button"
                         onClick={onClose}
                         aria-label="Tutup"
-                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
                     >
                         <Icon type="close" className="h-4 w-4" />
                     </button>
@@ -250,7 +258,7 @@ function ModalShell({
     );
 }
 
-/* Dialog konfirmasi */
+/* Dialog konfirmasi (tanpa backdrop-blur) */
 function KonfirmasiModal({ dialog, busy, onCancel }) {
     if (!dialog) return null;
 
@@ -259,7 +267,7 @@ function KonfirmasiModal({ dialog, busy, onCancel }) {
     return (
         <div
             onClick={() => !busy && onCancel()}
-            className="idx-fade fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-slate-950/50 px-4 py-6 backdrop-blur-sm"
+            className="idx-fade fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-slate-950/60 px-4 py-6"
         >
             <div
                 onClick={(e) => e.stopPropagation()}
@@ -290,7 +298,7 @@ function KonfirmasiModal({ dialog, busy, onCancel }) {
                         type="button"
                         onClick={onCancel}
                         disabled={busy}
-                        className="flex-1 cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50"
+                        className="flex-1 cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-50"
                     >
                         Batal
                     </button>
@@ -299,7 +307,7 @@ function KonfirmasiModal({ dialog, busy, onCancel }) {
                         type="button"
                         onClick={() => dialog.onConfirm?.()}
                         disabled={busy}
-                        className={`flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 ${
+                        className={`flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-shadow hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60 ${
                             merah
                                 ? 'bg-gradient-to-r from-red-500 to-rose-600 shadow-red-500/30'
                                 : 'bg-gradient-to-r from-blue-600 to-indigo-600 shadow-blue-500/30'
@@ -325,6 +333,135 @@ const emptyForm = {
     punyaFile: false,
 };
 
+const delay = (ms) => ({ animationDelay: `${ms}ms` });
+
+const th =
+    'whitespace-nowrap border-b border-r border-white/10 bg-[#0e2060] px-4 py-3 text-center text-[11px] font-semibold tracking-wide last:border-r-0';
+
+const td = 'border-b border-r border-slate-100 px-4 py-3 align-top last:border-r-0';
+
+/* ------------------------------------------------------------------
+| BARIS DOKUMEN (memo)
+| Tidak dirender ulang saat modal / toast / form berubah.
+------------------------------------------------------------------ */
+const DokumenRow = memo(function DokumenRow({ d, nomor, onView, onEdit, onDelete }) {
+    const revisions = Array.isArray(d.revisions) ? d.revisions : [];
+    const riwayat = revisions.filter((r) => r.revisi_ke > 1);
+    const latestRevision = getLatestRevision(d);
+
+    return (
+        <tr className="even:bg-slate-50/50 hover:bg-blue-50/50">
+            <td className={`${td} bg-slate-50/80 text-center font-semibold text-slate-500`}>{nomor}</td>
+
+            <td className={`${td} text-center`}>
+                {latestRevision?.file_url ? (
+                    <a
+                        href={latestRevision.file_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Buka dokumen terbaru"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-600 hover:text-white"
+                    >
+                        <Icon type="file" className="h-3.5 w-3.5" />
+                        {d.no_dok}
+                    </a>
+                ) : (
+                    <span className="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">
+                        {d.no_dok}
+                    </span>
+                )}
+
+                {revisions.length > 0 && (
+                    <p className="mt-1 text-[10px] font-medium text-slate-400">{revisions.length} versi</p>
+                )}
+            </td>
+
+            <td className={`${td} font-semibold text-slate-800`}>{d.proses}</td>
+
+            <td className={`${td} text-center`}>
+                {d.proses_penting ? (
+                    <span className="inline-flex rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-600">
+                        {d.proses_penting}
+                    </span>
+                ) : (
+                    <span className="text-slate-300">-</span>
+                )}
+            </td>
+
+            <td className={`${td} whitespace-nowrap text-center`}>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                    <Icon type="calendar" className="h-3.5 w-3.5 text-slate-400" />
+                    {fmtDate(d.tanggal_revisi)}
+                </span>
+            </td>
+
+            <td className={td}>
+                {riwayat.length === 0 ? (
+                    <span className="text-slate-300">-</span>
+                ) : (
+                    <ul className="space-y-1.5 border-l-2 border-slate-100 pl-3">
+                        {riwayat.map((r) => (
+                            <li key={r.id} className="relative text-xs leading-snug text-slate-600">
+                                <span className="absolute -left-[17px] top-1.5 h-2 w-2 rounded-full border-2 border-white bg-blue-400" />
+
+                                {r.file_url ? (
+                                    <a
+                                        href={r.file_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        title={r.file_name}
+                                        className="font-bold text-blue-700 hover:underline"
+                                    >
+                                        {fmtDate(r.tanggal)}
+                                    </a>
+                                ) : (
+                                    <span className="font-bold text-slate-600">{fmtDate(r.tanggal)}</span>
+                                )}
+
+                                {r.catatan ? ` — ${r.catatan}` : ''}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </td>
+
+            <td className={td}>
+                <div className="flex items-center justify-center gap-1.5">
+                    <button
+                        type="button"
+                        title="Lihat"
+                        aria-label="Lihat"
+                        onClick={() => onView(d.id)}
+                        className={`${iconBtn} bg-sky-50 text-sky-600 hover:bg-sky-600 hover:text-white`}
+                    >
+                        <Icon type="eye" />
+                    </button>
+
+                    <button
+                        type="button"
+                        title="Edit"
+                        aria-label="Edit"
+                        onClick={() => onEdit(d)}
+                        className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-700 hover:text-white`}
+                    >
+                        <Icon type="edit" />
+                    </button>
+
+                    <button
+                        type="button"
+                        title="Hapus"
+                        aria-label="Hapus"
+                        onClick={() => onDelete(d.id)}
+                        className={`${iconBtn} bg-red-50 text-red-600 hover:bg-red-600 hover:text-white`}
+                    >
+                        <Icon type="trash" />
+                    </button>
+                </div>
+            </td>
+        </tr>
+    );
+});
+
 /* ==================================================================
 | HALAMAN UTAMA
 ================================================================== */
@@ -348,21 +485,26 @@ export default function Index({ documents = [], flash }) {
     const viewDoc = documents.find((d) => d.id === viewId) ?? null;
     const deleteDoc = documents.find((d) => d.id === deleteId) ?? null;
 
-    /* ---------------- RINGKASAN ---------------- */
+    /* ---------------- RINGKASAN (di-memo) ---------------- */
     const totalDokumen = documents.length;
 
-    const dokumenTersedia = documents.filter(
-        (d) => Array.isArray(d.revisions) && d.revisions.length > 0
-    ).length;
+    const { dokumenTersedia, totalVersi } = useMemo(() => {
+        let tersedia = 0;
+        let versi = 0;
 
-    const totalVersi = documents.reduce(
-        (n, d) => n + (Array.isArray(d.revisions) ? d.revisions.length : 0),
-        0
-    );
+        documents.forEach((d) => {
+            const n = Array.isArray(d.revisions) ? d.revisions.length : 0;
+
+            if (n > 0) tersedia++;
+            versi += n;
+        });
+
+        return { dokumenTersedia: tersedia, totalVersi: versi };
+    }, [documents]);
 
     // 3 dokumen dengan tanggal revisi terbaru
     const dokumenTerbaru = useMemo(() => {
-        return [...documents]
+        return documents
             .map((doc) => ({
                 ...doc,
                 latestRevision: getLatestRevision(doc),
@@ -463,7 +605,8 @@ export default function Index({ documents = [], flash }) {
     }, [confirmDialog, confirmBusy, form, saving, viewId, deleteId]);
 
     /* ---------------- TAMBAH / EDIT ---------------- */
-    const openForm = (doc = null) => {
+    // Stabil (hanya memakai setter) supaya baris tabel tidak dirender ulang
+    const openForm = React.useCallback((doc = null) => {
         setErrors({});
 
         setForm(
@@ -479,7 +622,7 @@ export default function Index({ documents = [], flash }) {
                   }
                 : { ...emptyForm }
         );
-    };
+    }, []);
 
     const kirim = () => {
         const body = {
@@ -576,21 +719,18 @@ export default function Index({ documents = [], flash }) {
         });
     };
 
-    /* ---------------- PENCARIAN ---------------- */
+    /* ---------------- PENCARIAN (di-memo) ---------------- */
     const q = search.trim().toLowerCase();
 
-    const tampil = q
-        ? documents.filter((d) =>
-              `${d.no_dok} ${d.proses} ${d.proses_penting ?? ''}`.toLowerCase().includes(q)
-          )
-        : documents;
-
-    const delay = (ms) => ({ animationDelay: `${ms}ms` });
-
-    const th =
-        'whitespace-nowrap border-b border-r border-white/10 bg-gradient-to-b from-[#0b1a4d] to-[#10266b] px-4 py-3 text-center text-[11px] font-semibold tracking-wide last:border-r-0';
-
-    const td = 'border-b border-r border-slate-100 px-4 py-3 align-top last:border-r-0';
+    const tampil = useMemo(
+        () =>
+            q
+                ? documents.filter((d) =>
+                      `${d.no_dok} ${d.proses} ${d.proses_penting ?? ''}`.toLowerCase().includes(q)
+                  )
+                : documents,
+        [documents, q]
+    );
 
     return (
         <>
@@ -599,29 +739,23 @@ export default function Index({ documents = [], flash }) {
             <Head title="Daftar Isi SOP/IK" />
 
             <style>{`
-                @keyframes idxRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+                @keyframes idxRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
                 @keyframes idxFade { from { opacity: 0; } to { opacity: 1; } }
                 @keyframes idxPop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
                 @keyframes idxSlide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
-                @keyframes idxFloat { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(30px,-24px,0) scale(1.08); } }
-                @keyframes idxFloatReverse { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(-34px,22px,0) scale(1.1); } }
-                @keyframes idxShimmer { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
                 @keyframes idxPing { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(1.6); opacity: 0; } }
                 @keyframes idxSpin { to { transform: rotate(360deg); } }
                 @keyframes idxProgress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-                @keyframes idxRow { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
 
-                .idx-rise { animation: idxRise .7s cubic-bezier(.22,1,.36,1) both; }
-                .idx-fade { animation: idxFade .25s ease-out both; }
-                .idx-pop { animation: idxPop .4s cubic-bezier(.22,1,.36,1) both; }
-                .idx-slide { animation: idxSlide .45s cubic-bezier(.22,1,.36,1) both; }
-                .idx-float { animation: idxFloat 14s ease-in-out infinite; }
-                .idx-float-reverse { animation: idxFloatReverse 17s ease-in-out infinite; }
-                .idx-shimmer { background-size: 200% 100%; animation: idxShimmer 6s linear infinite; }
-                .idx-ping { animation: idxPing 1.8s ease-out infinite; }
+                /* fill-mode "backwards": setelah selesai, transform dilepas
+                   sehingga elemen besar tidak tertahan di layer GPU sendiri */
+                .idx-rise { animation: idxRise .45s cubic-bezier(.22,1,.36,1) backwards; }
+                .idx-fade { animation: idxFade .2s ease-out backwards; }
+                .idx-pop { animation: idxPop .3s cubic-bezier(.22,1,.36,1) backwards; }
+                .idx-slide { animation: idxSlide .35s cubic-bezier(.22,1,.36,1) backwards; }
+                .idx-ping { animation: idxPing 1.8s ease-out 3; }
                 .idx-spin { animation: idxSpin .8s linear infinite; }
                 .idx-progress { animation: idxProgress 4s linear forwards; }
-                .idx-row { animation: idxRow .45s cubic-bezier(.22,1,.36,1) both; }
 
                 .idx-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
                 .idx-scroll::-webkit-scrollbar-track { background: transparent; }
@@ -629,39 +763,28 @@ export default function Index({ documents = [], flash }) {
                 .idx-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,.55); }
 
                 @media (prefers-reduced-motion: reduce) {
-                    .idx-rise, .idx-fade, .idx-pop, .idx-slide, .idx-float, .idx-float-reverse,
-                    .idx-shimmer, .idx-ping, .idx-progress, .idx-row { animation: none !important; }
+                    .idx-rise, .idx-fade, .idx-pop, .idx-slide,
+                    .idx-ping, .idx-progress { animation: none !important; }
                 }
             `}</style>
 
-            <div className="relative flex min-h-screen w-full flex-col overflow-x-hidden bg-slate-50 text-slate-800">
-                {/* BACKGROUND */}
-                <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-                    <div className="idx-float absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full bg-blue-300/30 blur-[100px]" />
-                    <div className="idx-float-reverse absolute right-[-100px] top-[8%] h-[440px] w-[440px] rounded-full bg-indigo-300/25 blur-[110px]" />
-                    <div
-                        className="absolute inset-0 opacity-[0.35]"
-                        style={{
-                            backgroundImage: 'radial-gradient(rgba(100,116,139,.22) 1px, transparent 1px)',
-                            backgroundSize: '22px 22px',
-                            maskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                            WebkitMaskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                        }}
-                    />
-                </div>
-
+            <div
+                className="relative flex min-h-screen w-full flex-col overflow-x-hidden bg-slate-50 text-slate-800"
+                style={pageBackground}
+            >
                 {/* HEADER */}
-                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-lg shadow-slate-950/20">
+                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-md shadow-slate-950/20">
                     <div className="w-full px-3 py-3 sm:px-5 2xl:px-8">
                         <div className="flex items-center gap-3">
                             <button
                                 type="button"
                                 onClick={() => setShowSidebar(true)}
-                                className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 active:scale-95"
+                                className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-colors hover:bg-white/20 active:scale-95"
                                 title="Menu"
                                 aria-label="Buka menu"
                             >
                                 <Icon type="menu" className="h-5 w-5" />
+                                <HamburgerBadge open={showSidebar} />
                             </button>
 
                             <div className="min-w-0">
@@ -675,7 +798,8 @@ export default function Index({ documents = [], flash }) {
                         </div>
                     </div>
 
-                    <div className="idx-shimmer h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 via-cyan-300 to-blue-400" />
+                    {/* garis aksen (statis, tidak dianimasikan) */}
+                    <div className="h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 to-cyan-300" />
                 </header>
 
                 {/* MAIN: full width, ikut lebar layar saat zoom out */}
@@ -685,8 +809,8 @@ export default function Index({ documents = [], flash }) {
                         {stats.map((item, i) => (
                             <div
                                 key={item.label}
-                                style={delay(i * 70)}
-                                className={`idx-rise group relative overflow-hidden p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl ${card}`}
+                                style={delay(i * 50)}
+                                className={`idx-rise relative overflow-hidden p-4 ${card}`}
                             >
                                 <div className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r ${item.tone}`} />
 
@@ -700,7 +824,7 @@ export default function Index({ documents = [], flash }) {
                                     </div>
 
                                     <span
-                                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110 ${item.soft}`}
+                                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.soft}`}
                                     >
                                         <Icon type={item.icon} className="h-5 w-5" />
                                     </span>
@@ -710,7 +834,7 @@ export default function Index({ documents = [], flash }) {
                     </div>
 
                     {/* DOKUMEN TERAKHIR DIPERBARUI */}
-                    <section style={delay(280)} className={`idx-rise mb-4 ${card}`}>
+                    <section style={delay(200)} className={`idx-rise mb-4 ${card}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
                             <div>
                                 <h3 className="text-sm font-bold text-slate-800">Dokumen Terakhir Diperbarui</h3>
@@ -746,14 +870,12 @@ export default function Index({ documents = [], flash }) {
                                     key={doc.id}
                                     type="button"
                                     onClick={() => setViewId(doc.id)}
-                                    style={delay(index * 60)}
-                                    className="idx-rise group relative min-w-0 cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 text-left transition-all duration-300 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-lg hover:shadow-blue-500/10"
+                                    style={delay(index * 50)}
+                                    className="idx-rise group relative min-w-0 cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/30"
                                 >
-                                    <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-blue-400 to-indigo-500 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-
                                     <div className="flex items-center justify-between gap-2">
                                         <div className="flex min-w-0 items-center gap-2.5">
-                                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 transition-all duration-300 group-hover:-rotate-6 group-hover:bg-blue-600 group-hover:text-white">
+                                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 transition-colors group-hover:bg-blue-600 group-hover:text-white">
                                                 <Icon type="file" className="h-4 w-4" />
                                             </span>
 
@@ -786,7 +908,7 @@ export default function Index({ documents = [], flash }) {
                     </section>
 
                     {/* DAFTAR SELURUH DOKUMEN */}
-                    <section style={delay(360)} className={`idx-rise overflow-hidden ${card}`}>
+                    <section style={delay(260)} className={`idx-rise overflow-hidden ${card}`}>
                         <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
                             <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -817,7 +939,7 @@ export default function Index({ documents = [], flash }) {
                                         value={search}
                                         onChange={(e) => setSearch(e.target.value)}
                                         placeholder="Cari no dok / proses..."
-                                        className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-8 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                                        className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-8 text-xs text-slate-700 outline-none transition-colors placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                                     />
 
                                     {search && (
@@ -825,7 +947,7 @@ export default function Index({ documents = [], flash }) {
                                             type="button"
                                             onClick={() => setSearch('')}
                                             aria-label="Hapus pencarian"
-                                            className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-200 hover:text-slate-600"
+                                            className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-200 hover:text-slate-600"
                                         >
                                             <Icon type="close" className="h-3 w-3" />
                                         </button>
@@ -835,16 +957,15 @@ export default function Index({ documents = [], flash }) {
                                 <button
                                     type="button"
                                     onClick={() => openForm()}
-                                    className="group relative inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/40 active:translate-y-0"
+                                    className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition-shadow hover:shadow-lg hover:shadow-blue-500/40"
                                 >
-                                    <span className="pointer-events-none absolute inset-y-0 -left-full w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent transition-all duration-700 group-hover:left-[150%]" />
-                                    <Icon type="plus" className="relative h-4 w-4 transition-transform duration-300 group-hover:rotate-90" />
-                                    <span className="relative">Tambah Dokumen</span>
+                                    <Icon type="plus" className="h-4 w-4" />
+                                    <span>Tambah Dokumen</span>
                                 </button>
                             </div>
                         </div>
 
-                        <div className="idx-scroll w-full overflow-x-auto">
+                        <div className="idx-scroll w-full overflow-x-auto overscroll-x-contain">
                             <table className="w-full border-separate border-spacing-0 text-[13px]">
                                 <thead className="text-white">
                                     <tr className="bg-[#0b1a4d]">
@@ -881,136 +1002,16 @@ export default function Index({ documents = [], flash }) {
                                         </tr>
                                     )}
 
-                                    {tampil.map((d, i) => {
-                                        const revisions = Array.isArray(d.revisions) ? d.revisions : [];
-                                        const riwayat = revisions.filter((r) => r.revisi_ke > 1);
-                                        const latestRevision = getLatestRevision(d);
-
-                                        return (
-                                            <tr
-                                                key={d.id}
-                                                style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
-                                                className="idx-row group transition-colors duration-200 even:bg-slate-50/50 hover:bg-blue-50/50"
-                                            >
-                                                <td className={`${td} bg-slate-50/80 text-center font-semibold text-slate-500`}>
-                                                    {i + 1}
-                                                </td>
-
-                                                <td className={`${td} text-center`}>
-                                                    {latestRevision?.file_url ? (
-                                                        <a
-                                                            href={latestRevision.file_url}
-                                                            target="_blank"
-                                                            rel="noreferrer"
-                                                            title="Buka dokumen terbaru"
-                                                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 transition hover:bg-blue-600 hover:text-white"
-                                                        >
-                                                            <Icon type="file" className="h-3.5 w-3.5" />
-                                                            {d.no_dok}
-                                                        </a>
-                                                    ) : (
-                                                        <span className="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">
-                                                            {d.no_dok}
-                                                        </span>
-                                                    )}
-
-                                                    {revisions.length > 0 && (
-                                                        <p className="mt-1 text-[10px] font-medium text-slate-400">
-                                                            {revisions.length} versi
-                                                        </p>
-                                                    )}
-                                                </td>
-
-                                                <td className={`${td} font-semibold text-slate-800`}>{d.proses}</td>
-
-                                                <td className={`${td} text-center`}>
-                                                    {d.proses_penting ? (
-                                                        <span className="inline-flex rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-600">
-                                                            {d.proses_penting}
-                                                        </span>
-                                                    ) : (
-                                                        <span className="text-slate-300">-</span>
-                                                    )}
-                                                </td>
-
-                                                <td className={`${td} whitespace-nowrap text-center`}>
-                                                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                                                        <Icon type="calendar" className="h-3.5 w-3.5 text-slate-400" />
-                                                        {fmtDate(d.tanggal_revisi)}
-                                                    </span>
-                                                </td>
-
-                                                <td className={td}>
-                                                    {riwayat.length === 0 ? (
-                                                        <span className="text-slate-300">-</span>
-                                                    ) : (
-                                                        <ul className="space-y-1.5 border-l-2 border-slate-100 pl-3">
-                                                            {riwayat.map((r) => (
-                                                                <li
-                                                                    key={r.id}
-                                                                    className="relative text-xs leading-snug text-slate-600"
-                                                                >
-                                                                    <span className="absolute -left-[17px] top-1.5 h-2 w-2 rounded-full border-2 border-white bg-blue-400" />
-
-                                                                    {r.file_url ? (
-                                                                        <a
-                                                                            href={r.file_url}
-                                                                            target="_blank"
-                                                                            rel="noreferrer"
-                                                                            title={r.file_name}
-                                                                            className="font-bold text-blue-700 hover:underline"
-                                                                        >
-                                                                            {fmtDate(r.tanggal)}
-                                                                        </a>
-                                                                    ) : (
-                                                                        <span className="font-bold text-slate-600">
-                                                                            {fmtDate(r.tanggal)}
-                                                                        </span>
-                                                                    )}
-
-                                                                    {r.catatan ? ` — ${r.catatan}` : ''}
-                                                                </li>
-                                                            ))}
-                                                        </ul>
-                                                    )}
-                                                </td>
-
-                                                <td className={td}>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <button
-                                                            type="button"
-                                                            title="Lihat"
-                                                            aria-label="Lihat"
-                                                            onClick={() => setViewId(d.id)}
-                                                            className={`${iconBtn} bg-sky-50 text-sky-600 hover:bg-sky-600 hover:text-white hover:shadow-sky-500/30`}
-                                                        >
-                                                            <Icon type="eye" />
-                                                        </button>
-
-                                                        <button
-                                                            type="button"
-                                                            title="Edit"
-                                                            aria-label="Edit"
-                                                            onClick={() => openForm(d)}
-                                                            className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-700 hover:text-white hover:shadow-slate-500/30`}
-                                                        >
-                                                            <Icon type="edit" />
-                                                        </button>
-
-                                                        <button
-                                                            type="button"
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                            onClick={() => setDeleteId(d.id)}
-                                                            className={`${iconBtn} bg-red-50 text-red-600 hover:bg-red-600 hover:text-white hover:shadow-red-500/30`}
-                                                        >
-                                                            <Icon type="trash" />
-                                                        </button>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
+                                    {tampil.map((d, i) => (
+                                        <DokumenRow
+                                            key={d.id}
+                                            d={d}
+                                            nomor={i + 1}
+                                            onView={setViewId}
+                                            onEdit={openForm}
+                                            onDelete={setDeleteId}
+                                        />
+                                    ))}
                                 </tbody>
                             </table>
                         </div>
@@ -1026,7 +1027,7 @@ export default function Index({ documents = [], flash }) {
                                 <button
                                     type="button"
                                     onClick={() => setSearch('')}
-                                    className="cursor-pointer text-xs font-semibold text-blue-600 transition hover:text-blue-800"
+                                    className="cursor-pointer text-xs font-semibold text-blue-600 transition-colors hover:text-blue-800"
                                 >
                                     Reset pencarian
                                 </button>
@@ -1035,8 +1036,8 @@ export default function Index({ documents = [], flash }) {
                     </section>
                 </main>
 
-                {/* FOOTER */}
-                <footer className="mt-auto border-t border-slate-200/70 bg-white/60 backdrop-blur-xl">
+                {/* FOOTER (tanpa backdrop-blur) */}
+                <footer className="mt-auto border-t border-slate-200/70 bg-white">
                     <div className="flex w-full items-center justify-center px-6 py-3 text-center">
                         <p className="text-xs font-medium text-slate-400">
                             © {new Date().getFullYear()} Emma Sarkilla · Daftar Isi SOP/IK
@@ -1144,7 +1145,7 @@ export default function Index({ documents = [], flash }) {
                             </p>
 
                             <label
-                                className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-6 text-center transition-all duration-200 ${
+                                className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-6 text-center transition-colors ${
                                     form.file
                                         ? 'border-emerald-300 bg-emerald-50/60'
                                         : 'border-slate-300 bg-slate-50 hover:border-blue-400 hover:bg-blue-50/40'
@@ -1177,7 +1178,7 @@ export default function Index({ documents = [], flash }) {
                                 <button
                                     type="button"
                                     onClick={() => setForm({ ...form, file: null, catatan: '' })}
-                                    className="mt-2 cursor-pointer text-xs font-semibold text-red-600 transition hover:text-red-700"
+                                    className="mt-2 cursor-pointer text-xs font-semibold text-red-600 transition-colors hover:text-red-700"
                                 >
                                     Hapus file terpilih
                                 </button>
@@ -1262,8 +1263,8 @@ export default function Index({ documents = [], flash }) {
                             return (
                                 <li
                                     key={r.id}
-                                    style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
-                                    className={`idx-rise flex items-start justify-between gap-3 rounded-xl border bg-white p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+                                    style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
+                                    className={`idx-rise flex items-start justify-between gap-3 rounded-xl border bg-white p-3.5 ${
                                         isLatest ? 'border-emerald-200' : 'border-slate-200'
                                     }`}
                                 >
@@ -1300,7 +1301,7 @@ export default function Index({ documents = [], flash }) {
                                             href={r.file_url}
                                             target="_blank"
                                             rel="noreferrer"
-                                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition hover:bg-blue-600 hover:text-white"
+                                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-600 hover:text-white"
                                         >
                                             <Icon type="open" className="h-3.5 w-3.5" />
                                             Buka
@@ -1331,7 +1332,7 @@ export default function Index({ documents = [], flash }) {
                             <button
                                 type="button"
                                 onClick={() => confirmDeleteAll(deleteDoc)}
-                                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-red-500 to-rose-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-red-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
+                                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-red-500 to-rose-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-red-500/30 transition-shadow hover:shadow-lg"
                             >
                                 <Icon type="trash" className="h-4 w-4" />
                                 Hapus Seluruh Data
@@ -1354,7 +1355,7 @@ export default function Index({ documents = [], flash }) {
                         {(deleteDoc.revisions ?? []).map((r, i) => (
                             <li
                                 key={r.id}
-                                style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
+                                style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
                                 className="idx-rise flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3"
                             >
                                 <div className="flex min-w-0 items-center gap-3">
@@ -1373,7 +1374,7 @@ export default function Index({ documents = [], flash }) {
                                 <button
                                     type="button"
                                     onClick={() => confirmDeleteRevision(deleteDoc, r)}
-                                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 transition-all duration-200 hover:-translate-y-0.5 hover:bg-red-600 hover:text-white hover:shadow-md hover:shadow-red-500/30"
+                                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 transition-colors hover:bg-red-600 hover:text-white"
                                 >
                                     <Icon type="trash" className="h-3.5 w-3.5" />
                                     Hapus versi

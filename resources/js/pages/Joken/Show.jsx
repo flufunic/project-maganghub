@@ -1,9 +1,10 @@
 import Sidebar from '@/Components/Sidebar';
+import HamburgerBadge from '@/Components/HamburgerBadge';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 /* ------------------------------------------------------------------
-| ICON  (UI saja, tidak ada logic)
+| ICON
 ------------------------------------------------------------------ */
 const ICONS = {
     plus: { sw: 2, paths: ['M12 5v14M5 12h14'] },
@@ -48,6 +49,7 @@ const ICONS = {
         paths: ['M9 4.5V3h6v1.5M8.5 9h7M8.5 13h7M8.5 17h4'],
     },
     layers: { paths: ['M12 3l9 5-9 5-9-5 9-5z', 'M3 13l9 5 9-5'] },
+    list: { sw: 2, paths: ['M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'] },
     image: {
         rect: { x: 3, y: 4, width: 18, height: 16, rx: 2 },
         paths: ['M3 16l5-5 4 4 3-3 6 6', 'M9 9h.01'],
@@ -82,28 +84,26 @@ function Icon({ type, className = 'h-4 w-4' }) {
 }
 
 /* ------------------------------------------------------------------
-| STYLE TOKENS
+| STYLE TOKENS (shadow ringan, transisi spesifik)
 ------------------------------------------------------------------ */
-const card =
-    'rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_40px_-12px_rgba(15,23,42,0.12)]';
-
-const inputClass =
-    'w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-500/10';
+const card = 'rounded-2xl border border-slate-200/70 bg-white shadow-sm';
 
 const btnPrimary =
-    'group relative inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/40 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0';
-
-const btnGhost =
-    'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:bg-slate-50 active:translate-y-0';
+    'group relative inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-md shadow-blue-500/25 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0';
 
 const btnExcel =
-    'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-emerald-100 active:translate-y-0';
+    'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition-colors duration-200 hover:bg-emerald-100';
 
-/* Kilau yang lewat saat tombol utama di-hover */
+/* Kilau hanya jalan saat hover */
 function Shine() {
     return (
-        <span className="pointer-events-none absolute inset-y-0 -left-full w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent transition-all duration-700 group-hover:left-[150%]" />
+        <span className="pointer-events-none absolute inset-y-0 -left-full w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent transition-[left] duration-700 group-hover:left-[150%]" />
     );
+}
+
+/* Garis warna statis (pengganti shimmer animasi) */
+function AccentBar() {
+    return <div className="h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 to-cyan-300" />;
 }
 
 const delay = (ms) => ({ animationDelay: `${ms}ms` });
@@ -120,7 +120,7 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
         <div
             role="status"
             aria-live="polite"
-            className="idx-slide fixed right-5 top-5 z-[100] flex w-[360px] max-w-[calc(100vw-2.5rem)] items-start gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl shadow-slate-950/25 print:hidden"
+            className="idx-slide fixed right-5 top-5 z-[100] flex w-[360px] max-w-[calc(100vw-2.5rem)] items-start gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-xl print:hidden"
         >
             <div className={`absolute left-0 top-0 h-full w-1 bg-gradient-to-b ${t.bar}`} />
 
@@ -136,7 +136,7 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
             <button
                 type="button"
                 onClick={onClose}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-100 hover:text-slate-500"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-slate-100 hover:text-slate-500"
                 aria-label="Tutup"
             >
                 <Icon type="close" className="h-4 w-4" />
@@ -145,23 +145,18 @@ function Toast({ tone = 'emerald', title, message, onClose, icon }) {
     );
 }
 
+/* Animasi sekali jalan (backwards), tanpa animasi infinite */
 const STYLES = `
-    @keyframes idxRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes idxRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
     @keyframes idxFade { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes idxPop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
-    @keyframes idxSlide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
-    @keyframes idxFloat { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(30px,-24px,0) scale(1.08); } }
-    @keyframes idxFloatReverse { 0%,100% { transform: translate3d(0,0,0) scale(1); } 50% { transform: translate3d(-34px,22px,0) scale(1.1); } }
-    @keyframes idxShimmer { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+    @keyframes idxPop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+    @keyframes idxSlide { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
     @keyframes idxSpin { to { transform: rotate(360deg); } }
 
-    .idx-rise { animation: idxRise .7s cubic-bezier(.22,1,.36,1) both; }
-    .idx-fade { animation: idxFade .25s ease-out both; }
-    .idx-pop { animation: idxPop .4s cubic-bezier(.22,1,.36,1) both; }
-    .idx-slide { animation: idxSlide .45s cubic-bezier(.22,1,.36,1) both; }
-    .idx-float { animation: idxFloat 14s ease-in-out infinite; }
-    .idx-float-reverse { animation: idxFloatReverse 17s ease-in-out infinite; }
-    .idx-shimmer { background-size: 200% 100%; animation: idxShimmer 6s linear infinite; }
+    .idx-rise { animation: idxRise .45s cubic-bezier(.22,1,.36,1) backwards; }
+    .idx-fade { animation: idxFade .2s ease-out backwards; }
+    .idx-pop { animation: idxPop .25s cubic-bezier(.22,1,.36,1) backwards; }
+    .idx-slide { animation: idxSlide .35s cubic-bezier(.22,1,.36,1) backwards; }
     .idx-spin { animation: idxSpin .8s linear infinite; }
 
     .idx-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -170,13 +165,22 @@ const STYLES = `
     .idx-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,.55); }
 
     @media (prefers-reduced-motion: reduce) {
-        .idx-rise, .idx-fade, .idx-pop, .idx-slide, .idx-float,
-        .idx-float-reverse, .idx-shimmer, .idx-spin { animation: none !important; }
+        .idx-rise, .idx-fade, .idx-pop, .idx-slide, .idx-spin { animation: none !important; }
     }
 `;
 
+/* Background statis: tanpa blur, tanpa animasi, tanpa mask */
+const BG_STYLE = {
+    backgroundImage:
+        'radial-gradient(420px 420px at 0% 0%, rgba(147,197,253,.35), transparent 70%),' +
+        'radial-gradient(440px 440px at 100% 8%, rgba(165,180,252,.3), transparent 70%),' +
+        'radial-gradient(rgba(100,116,139,.16) 1px, transparent 1px)',
+    backgroundSize: 'auto, auto, 22px 22px',
+    backgroundRepeat: 'no-repeat, no-repeat, repeat',
+};
+
 /* ------------------------------------------------------------------
-| PAGE SHELL: sidebar + header + background + footer + toast flash
+| PAGE SHELL
 ------------------------------------------------------------------ */
 function PageShell({ title, heading, backHref, children }) {
     const { flash } = usePage().props;
@@ -198,7 +202,7 @@ function PageShell({ title, heading, backHref, children }) {
     }, [toast]);
 
     const headerBtn =
-        'flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 active:scale-95';
+        'flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition-colors hover:bg-white/20 active:scale-95';
 
     return (
         <>
@@ -207,33 +211,22 @@ function PageShell({ title, heading, backHref, children }) {
             <style>{STYLES}</style>
 
             <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-slate-50 text-slate-800 print:bg-white">
-                {/* BACKGROUND */}
-                <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden print:hidden">
-                    <div className="idx-float absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full bg-blue-300/30 blur-[100px]" />
-                    <div className="idx-float-reverse absolute right-[-100px] top-[8%] h-[440px] w-[440px] rounded-full bg-indigo-300/25 blur-[110px]" />
-                    <div
-                        className="absolute inset-0 opacity-[0.35]"
-                        style={{
-                            backgroundImage: 'radial-gradient(rgba(100,116,139,.22) 1px, transparent 1px)',
-                            backgroundSize: '22px 22px',
-                            maskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                            WebkitMaskImage: 'linear-gradient(to bottom, black, transparent 60%)',
-                        }}
-                    />
-                </div>
+                {/* BACKGROUND (statis) */}
+                <div className="pointer-events-none fixed inset-0 -z-10 print:hidden" style={BG_STYLE} />
 
                 {/* HEADER */}
-                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-lg shadow-slate-950/20 print:hidden">
+                <header className="sticky top-0 z-40 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-md print:hidden">
                     <div className="w-full px-3 py-3 sm:px-5 2xl:px-8">
                         <div className="flex items-center gap-3">
                             <button
                                 type="button"
                                 onClick={() => setShowSidebar(true)}
-                                className={headerBtn}
+                                className={`${headerBtn} relative`}
                                 title="Menu"
                                 aria-label="Buka menu"
                             >
                                 <Icon type="menu" className="h-5 w-5" />
+                                <HamburgerBadge open={showSidebar} />
                             </button>
 
                             {backHref && (
@@ -251,16 +244,14 @@ function PageShell({ title, heading, backHref, children }) {
                         </div>
                     </div>
 
-                    <div className="idx-shimmer h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 via-cyan-300 to-blue-400" />
+                    <AccentBar />
                 </header>
 
                 <main className="w-full flex-1 px-3 py-4 sm:px-5 2xl:px-8 print:p-0">{children}</main>
 
-                <footer className="mt-auto border-t border-slate-200/70 bg-white/60 backdrop-blur-xl print:hidden">
+                <footer className="mt-auto border-t border-slate-200/70 bg-white print:hidden">
                     <div className="flex w-full items-center justify-center px-6 py-3 text-center">
-                        <p className="text-xs font-medium text-slate-400">
-                            © {new Date().getFullYear()} Joken Mesin
-                        </p>
+                        <p className="text-xs font-medium text-slate-400">© {new Date().getFullYear()} Joken Mesin</p>
                     </div>
                 </footer>
             </div>
@@ -278,6 +269,9 @@ function PageShell({ title, heading, backHref, children }) {
     );
 }
 
+/* ------------------------------------------------------------------
+| HALAMAN SHOW
+------------------------------------------------------------------ */
 const IDENTITAS = [
     {
         judul: 'Identitas Produksi',
@@ -294,25 +288,18 @@ const IDENTITAS = [
     },
 ];
 
-// Garis tipis di dalam tabel
 const garis = 'border-b border-r border-slate-200 last:border-r-0';
-
-// Header tabel: navy seperti halaman lain
 const th = 'border-b border-r border-white/10 bg-[#0b1a4d] px-4 py-3 text-xs font-semibold text-white last:border-r-0 print:px-2 print:py-2';
 const td = `${garis} px-4 py-4 text-slate-700 print:px-2 print:py-2`;
 
-// Lebar kolom parameter: pakai ketentuan kolom (k.lebar / k.width) kalau ada.
-// Default 150px, kolom foto 200px supaya 2 foto muat berdampingan.
 const LEBAR_DEFAULT = 150;
 const LEBAR_FOTO = 200;
 const lebarMin = (k) => ({
     minWidth: Number(k.lebar ?? k.width) || (k.type === 'image' ? LEBAR_FOTO : LEBAR_DEFAULT),
 });
 
-// Isi sel dibatasi lebarnya, jadi teks panjang turun ke baris ke-2 (bukan memanjang terus).
 const ISI_MAX = 'mx-auto max-w-[200px] break-words leading-snug';
 
-// Nilai foto bisa string lama (1 foto) atau array (banyak foto)
 const fotoList = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter(Boolean);
 
 function SectionTitle({ children, extra }) {
@@ -349,7 +336,7 @@ export default function Show({ joken }) {
             `}</style>
 
             {/* ===== BANNER ===== */}
-            <div className={`idx-rise relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-xl shadow-slate-950/20 print:rounded-none print:shadow-none`}>
+            <div className="idx-rise relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-md print:rounded-none print:shadow-none">
                 <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
                     <div className="min-w-0">
                         <p className="text-xs font-medium text-blue-200/80">Dokumen standarisasi</p>
@@ -357,7 +344,7 @@ export default function Show({ joken }) {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3">
-                        <div className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur">
+                        <div className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2">
                             <p className="text-[11px] font-medium text-blue-200/80">No. Registrasi</p>
                             <p className="text-sm font-bold leading-tight text-white">{joken.no_registrasi}</p>
                         </div>
@@ -376,22 +363,19 @@ export default function Show({ joken }) {
                     </div>
                 </div>
 
-                <div className="idx-shimmer h-[3px] bg-gradient-to-r from-blue-400 via-violet-400 via-cyan-300 to-blue-400" />
+                <AccentBar />
             </div>
 
             <div className="mt-4 space-y-4">
                 {/* ===== IDENTITAS ===== */}
                 <div className="grid gap-4 lg:grid-cols-2">
                     {IDENTITAS.map((grup, gi) => (
-                        <div key={grup.judul} style={delay(80 + gi * 80)} className={`idx-rise p-4 ${card}`}>
+                        <div key={grup.judul} style={delay(60 + gi * 60)} className={`idx-rise p-4 ${card}`}>
                             <SectionTitle>{grup.judul}</SectionTitle>
 
                             <div className="grid grid-cols-2 gap-3">
                                 {grup.fields.map(([key, label]) => (
-                                    <div
-                                        key={key}
-                                        className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 transition-colors duration-200 hover:border-blue-200 hover:bg-blue-50/40"
-                                    >
+                                    <div key={key} className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5">
                                         <p className="text-[11px] font-medium text-slate-400">{label}</p>
                                         <p className="mt-0.5 break-words text-sm font-bold text-slate-800">
                                             {joken[key] || <span className="font-normal text-slate-300">–</span>}
@@ -404,7 +388,7 @@ export default function Show({ joken }) {
                 </div>
 
                 {/* ===== DETAIL STANDARISASI ===== */}
-                <div style={delay(240)} className={`idx-rise p-4 ${card}`}>
+                <div style={delay(180)} className={`idx-rise p-4 ${card}`}>
                     <SectionTitle
                         extra={
                             <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-600">
@@ -450,7 +434,7 @@ export default function Show({ joken }) {
 
                             <tbody>
                                 {joken.rows.map((r) => (
-                                    <tr key={r.id} className="transition-colors even:bg-slate-50/60 hover:bg-blue-50/50">
+                                    <tr key={r.id} className="even:bg-slate-50/60 hover:bg-blue-50/50">
                                         <td className={`${td} text-left font-semibold`}>
                                             {r.qcpc || <span className="font-normal text-slate-300">–</span>}
                                         </td>
@@ -471,12 +455,14 @@ export default function Show({ joken }) {
                                                                         key={p}
                                                                         type="button"
                                                                         onClick={() => setPreview(`/storage/${p}`)}
-                                                                        className="group block h-16 w-20 cursor-zoom-in overflow-hidden rounded-xl border border-slate-200 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
+                                                                        className="block h-16 w-20 cursor-zoom-in overflow-hidden rounded-xl border border-slate-200 hover:border-blue-300"
                                                                     >
                                                                         <img
                                                                             src={`/storage/${p}`}
                                                                             alt=""
-                                                                            className="h-full w-full object-cover transition duration-300 group-hover:scale-110"
+                                                                            loading="lazy"
+                                                                            decoding="async"
+                                                                            className="h-full w-full object-cover"
                                                                         />
                                                                     </button>
                                                                 ))}
@@ -503,14 +489,14 @@ export default function Show({ joken }) {
             {/* LIGHTBOX FOTO */}
             {preview && (
                 <div
-                    className="idx-fade fixed inset-0 z-[120] flex cursor-zoom-out items-center justify-center bg-slate-950/70 p-6 backdrop-blur-md print:hidden"
+                    className="idx-fade fixed inset-0 z-[120] flex cursor-zoom-out items-center justify-center bg-slate-950/80 p-6 print:hidden"
                     onClick={() => setPreview(null)}
                 >
                     <button
                         type="button"
                         onClick={() => setPreview(null)}
                         aria-label="Tutup"
-                        className="absolute right-5 top-5 flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white transition hover:bg-white/25"
+                        className="absolute right-5 top-5 flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/25"
                     >
                         <Icon type="close" className="h-5 w-5" />
                     </button>
