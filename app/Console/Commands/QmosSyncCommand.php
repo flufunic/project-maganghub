@@ -26,7 +26,7 @@ class QmosSyncCommand extends Command
 
             $rows = $fromApi
                 ? QmosClient::fetch()
-                : QmosSync::readCsv((string) $this->option('file'));
+                : $this->readCsv((string) $this->option('file'));
 
             $this->info(count($rows) . ' baris diterima dari QMOS.');
 

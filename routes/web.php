@@ -34,6 +34,8 @@ use App\Http\Controllers\Mtc\MtcTargetController;
 use App\Http\Controllers\Mtc\MtcAnalisaController;
 use App\Http\Controllers\Mtc\MtcLaporanExportController;
 use App\Http\Controllers\Mtc\MtcWeeklyController;
+use App\Http\Controllers\Mtc\MtcAnalisaReportController;
+use App\Models\MtcRepair;
 
 /*
 |--------------------------------------------------------------------------
@@ -785,6 +787,21 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
     ->name('mtc.rrf.')
     ->group(function () {
 
+
+        Route::get('/notif-baru', function (Request $request) {
+            $after = $request->integer('after_id');
+
+            return response()->json([
+                'latest_id' => (int) MtcRepair::max('id'),
+                'items' => $after
+                    ? MtcRepair::where('id', '>', $after)
+                        ->where(fn ($q) => $q->whereNull('sumber')->orWhere('sumber', '!=', 'excel'))
+                        ->orderBy('id')->limit(5)
+                        ->get(['id', 'problem', 'division_pelapor', 'location', 'machine'])
+                    : [],
+            ]);
+        })->name('notif-baru');
+
         Route::get('/repair-mtc', [RepairMtcController::class, 'index'])
             ->name('repair-mtc.index');
 
@@ -838,9 +855,13 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
         Route::get('/export', [MtcLaporanExportController::class, 'laporan'])
             ->name('export');
 
-        Route::get('/analisa/{rrf}/export', [MtcLaporanExportController::class, 'penanganan'])
+        Route::get('/analisa/{rrf}/export', [MtcAnalisaReportController::class, 'export'])
             ->whereNumber('rrf')
             ->name('analisa.export');
+
+        Route::get('/analisa/{rrf}/report', [MtcAnalisaReportController::class, 'show'])
+            ->whereNumber('rrf')
+            ->name('analisa.report');
 
         Route::post('/weekly/catatan', [MtcWeeklyController::class, 'simpanCatatan'])
             ->name('weekly.catatan');

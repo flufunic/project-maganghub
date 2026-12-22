@@ -549,7 +549,7 @@ const Shell = ({ title, subtitle, children }) => (
             <footer className="border-t border-slate-200/70 bg-white/60 backdrop-blur-xl">
                 <div className="mx-auto flex max-w-3xl items-center justify-center px-5 py-3">
                     <p className="text-xs font-medium text-slate-400">
-                        © {new Date().getFullYear()} Emma Sarkilla · Schedule Preventif Mesin
+                        © {new Date().getFullYear()} PT. Fuji Seat Indonesia
                     </p>
                 </div>
             </footer>

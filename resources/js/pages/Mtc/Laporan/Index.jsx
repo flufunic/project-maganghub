@@ -1062,7 +1062,12 @@ function ListProblem({ data, dataTahun, tahun, bulanLabel, mode, onMode }) {
                                     </Td>
                                     <Td>
                                         <Link href={`/mtc/laporan/analisa/${a.rrf_id}`} className="whitespace-nowrap font-semibold text-blue-600">{a.ada_analisa ? 'Lihat analisa' : 'Isi analisa'}</Link>
-                                        {a.ada_analisa && <a href={`/mtc/laporan/analisa/${a.rrf_id}/export`} className="mt-1 block font-semibold text-emerald-700">Report</a>}
+                                        {a.ada_analisa && (
+                                            <>
+                                                <Link href={`/mtc/laporan/analisa/${a.rrf_id}/report`} className="mt-1 block whitespace-nowrap font-semibold text-indigo-600">Lihat Report</Link>
+                                                <a href={`/mtc/laporan/analisa/${a.rrf_id}/export`} className="mt-1 block whitespace-nowrap font-semibold text-emerald-700">Download Excel</a>
+                                            </>
+                                        )}
                                     </Td>
                                 </tr>
                             ))}

@@ -11,9 +11,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * Semua data dashboard Check Sheet (tahunan, Januari - Desember).
  *
- *  rutin / laporan / total : pengecekan harian, satuan MESIN per bulan
- *                            (mesin lengkap = SEMUA item harian dalam SATU shift/grup
- *                             (A atau B) pada minimal 1 hari kerja dicentang)
+ *  rutin / laporan / total : pengisian harian, satuan MESIN x HARI KERJA
+ *                            persen = hari terisi / hari kerja yang seharusnya diisi
+ *                            (checklist: SEMUA item harian dalam SATU shift/grup dicentang,
+ *                             KWH: ada angka meter). Hari ini dihitung kalau sudah lengkap.
  *  abn / terbuka / kpi     : abnormality (per bulan, yang masih terbuka)
  *  kwh, planact, monitoring: per tipe, masing-masing punya 'persen_bulan'
  *                            (array 12 nilai, null = tidak ada kewajiban)
@@ -102,10 +103,12 @@ class CheckSheetDashboardExtra
     //
     // Satu mesin pada satu hari kerja "lengkap" kalau SEMUA item harian dalam
     // SALAH SATU shift/grup (A atau B) yang sudah ada hari itu dicentang.
-    //  - divisi dihitung sejak bulan pertama ada centang
+    //  - persen = (mesin x hari lengkap) / (mesin x hari kerja yang sudah lewat + hari ini yang sudah lengkap)
+    //  - divisi dihitung sejak bulan pertama ada centang / pembacaan
     //  - centang mundur (sebelum item diinput) tetap dihitung
     //  - "Mesin sudah dicek hari ini": penyebut = SEMUA check sheet harian
     //  - hanya item harian; item mingguan / bulanan tidak ikut dihitung
+    //  - KWH ikut dihitung per hari kerja; Plan/Act punya hitungan sendiri
     // =====================================================
 
     private static function rutinDanAbnormalitas(int $tahun): array
@@ -283,19 +286,18 @@ class CheckSheetDashboardExtra
             }
         }
 
-        // ---------- mesin KWH & Plan/Act ----------
-        // Ikut jadi penyebut. Dianggap "sudah diisi" di bulan itu kalau ada isiannya
-        // (KWH: ada pembacaan meter, Plan/Act: ada Act yang dicentang).
+        // ---------- mesin KWH ----------
+        // Terisi di satu hari kalau ada angka meternya.
         $khusus = DB::table('check_sheets as s')
             ->join('divisis as d', 'd.id', '=', 's.divisi_id')
             ->join('check_sheet_items as i', 'i.check_sheet_id', '=', 's.id')
             ->whereNull('s.deleted_at')
             ->whereNull('i.deleted_at')
-            ->where(fn ($q) => $q->where('s.pakai_actual', 1)->orWhere('s.pakai_plan_act', 1))
+            ->where('s.pakai_actual', 1)
             ->groupBy('s.id', 'd.nama_divisi')
             ->get(['s.id as sid', 'd.nama_divisi as divisi', DB::raw('MIN(i.created_at) as dibuat')]);
 
-        $khIsi = [];   // [sid][bulan] => true
+        $khIsi = [];   // [sid][tanggal] => true
 
         if ($khusus->isNotEmpty()) {
             $khRows = DB::table('check_sheet_checklists as c')
@@ -303,15 +305,16 @@ class CheckSheetDashboardExtra
                 ->whereNull('i.deleted_at')
                 ->whereIn('i.check_sheet_id', $khusus->pluck('sid')->all())
                 ->whereBetween('c.tanggal', [$awal, $akhir])
-                ->where(fn ($q) => $q->where('c.status', 1)->orWhereNotNull('c.actual'))
-                ->selectRaw('i.check_sheet_id as sid, MONTH(c.tanggal) as bln')
-                ->groupBy('i.check_sheet_id', DB::raw('MONTH(c.tanggal)'))
+                ->whereNotNull('c.actual')
+                ->selectRaw('i.check_sheet_id as sid, DATE(c.tanggal) as tgl')
+                ->distinct()
                 ->get();
 
             foreach ($khRows as $r) {
-                $khIsi[$r->sid][(int) $r->bln] = true;
+                $tgl = (string) $r->tgl;
+                $khIsi[$r->sid][$tgl] = true;
 
-                $bln = sprintf('%04d-%02d-01', $tahun, (int) $r->bln);
+                $bln = substr($tgl, 0, 7) . '-01';
                 $dv = $khusus->firstWhere('sid', $r->sid)->divisi;
 
                 if (! isset($mulaiDivisi[$dv]) || $bln < $mulaiDivisi[$dv]) {
@@ -323,11 +326,9 @@ class CheckSheetDashboardExtra
         $agg = [];
         $belumDipakai = 0;
 
-        // Satuan = MESIN (check sheet). Per bulan:
-        //   penyebut  = semua check sheet harian di divisi (sudah punya item di bulan itu)
-        //   pembilang = check sheet yang sudah lengkap minimal 1 hari kerja di bulan itu
-        $bulanAkhir = $tahun < (int) $hariIni->year ? 12 : ($tahun === (int) $hariIni->year ? $hariIni->month : 0);
-
+        // Satuan = MESIN x HARI KERJA. Per bulan:
+        //   penyebut  = tiap hari kerja yang sudah lewat (+ hari ini kalau sudah lengkap)
+        //   pembilang = hari yang pengisiannya lengkap
         foreach ($sheet as $sid => $s) {
             $tk = $isi[$sid] ?? [];
 
@@ -341,44 +342,28 @@ class CheckSheetDashboardExtra
                 continue;
             }
 
-            $lengkap = [];
-
             foreach ($peta as $t => $kerja) {
-                if (! $kerja || $t < $mulai) {
-                    continue;
-                }
-
-                $m = (int) substr($t, 5, 2);
-
-                if (isset($lengkap[$m])) {
+                if (! $kerja || $t < $mulai || $t > $hariIniStr) {
                     continue;
                 }
 
                 $c = $cek($s, $tk, $t);
 
-                if ($c !== null && $c['sisa'] === 0) {
-                    $lengkap[$m] = true;
-                }
-            }
+                // item belum dibuat di tanggal itu: tetap ditagih, dianggap kosong
+                $c ??= ['sisa' => 1, 'total' => 0];
 
-            // tanggal item paling awal di check sheet ini
-            $pertama = min(array_map(fn ($l) => $l[0], $s['dibuat']));
-
-            for ($m = (int) substr($mulai, 5, 2); $m <= $bulanAkhir; $m++) {
-                // mesin yang baru dibuat setelah bulan itu tidak ditagih
-                if ($pertama > sprintf('%04d-%02d-31', $tahun, $m)) {
+                // hari ini belum selesai diisi = belum ditagih
+                if ($t === $hariIniStr && $c['sisa'] > 0) {
                     continue;
                 }
 
+                $m = (int) substr($t, 5, 2);
                 $agg[$s['divisi']][$m]['w'] = ($agg[$s['divisi']][$m]['w'] ?? 0) + 1;
-
-                if (isset($lengkap[$m])) {
-                    $agg[$s['divisi']][$m]['i'] = ($agg[$s['divisi']][$m]['i'] ?? 0) + 1;
-                }
+                $agg[$s['divisi']][$m]['i'] = ($agg[$s['divisi']][$m]['i'] ?? 0) + ($c['sisa'] === 0 ? 1 : 0);
             }
         }
 
-        // mesin KWH & Plan/Act masuk penyebut dan pembilang yang sama
+        // mesin KWH masuk penyebut dan pembilang yang sama
         foreach ($khusus as $k) {
             $mulai = $mulaiDivisi[$k->divisi] ?? null;
 
@@ -386,19 +371,20 @@ class CheckSheetDashboardExtra
                 continue;
             }
 
-            $dibuat = $k->dibuat ? substr((string) $k->dibuat, 0, 10) : $awal;
+            foreach ($peta as $t => $kerja) {
+                $terisi = isset($khIsi[$k->sid][$t]);
 
-            for ($m = (int) substr($mulai, 5, 2); $m <= $bulanAkhir; $m++) {
-                // belum dibuat di bulan itu DAN tidak ada isian -> tidak ditagih
-                if ($dibuat > sprintf('%04d-%02d-31', $tahun, $m) && ! isset($khIsi[$k->sid][$m])) {
+                if (! $kerja || $t < $mulai || $t > $hariIniStr) {
                     continue;
                 }
 
-                $agg[$k->divisi][$m]['w'] = ($agg[$k->divisi][$m]['w'] ?? 0) + 1;
-
-                if (isset($khIsi[$k->sid][$m])) {
-                    $agg[$k->divisi][$m]['i'] = ($agg[$k->divisi][$m]['i'] ?? 0) + 1;
+                if ($t === $hariIniStr && ! $terisi) {
+                    continue;
                 }
+
+                $m = (int) substr($t, 5, 2);
+                $agg[$k->divisi][$m]['w'] = ($agg[$k->divisi][$m]['w'] ?? 0) + 1;
+                $agg[$k->divisi][$m]['i'] = ($agg[$k->divisi][$m]['i'] ?? 0) + ($terisi ? 1 : 0);
             }
         }
 
@@ -578,7 +564,7 @@ class CheckSheetDashboardExtra
                 'belum_hari_ini' => $belumHariIni,
                 // kompatibilitas PDF / kode lama
                 'frekuensi' => [[
-                    'key' => 'daily', 'label' => 'Harian (mesin lengkap)',
+                    'key' => 'daily', 'label' => 'Harian (mesin x hari)',
                     'diisi' => $allI, 'seharusnya' => $allW, 'persen' => self::persen($allI, $allW),
                 ]],
                 'terendah' => [],

@@ -139,17 +139,7 @@ class MtcAnalisaController extends Controller
         $analisa->save();
 
         // Kembali ke Laporan, tab Activity, di periode tempat RRF ini berada (WIB).
-        $mulaiRaw = $rrf->mtcRepair?->getRawOriginal('req_start_at');
-        $mulai    = $mulaiRaw
-            ? Carbon::parse($mulaiRaw, 'UTC')->setTimezone('Asia/Jakarta')
-            : now('Asia/Jakarta');
-
-        return redirect()
-            ->route('mtc.laporan.index', [
-                'tab'   => 'activity',
-                'bulan' => $mulai->month,
-                'tahun' => $mulai->year,
-            ])
+        return redirect('/mtc/laporan/analisa/' . $rrf->id . '/report')
             ->with('success', 'Analisa berhasil disimpan.');
     }
 

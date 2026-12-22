@@ -1026,7 +1026,7 @@ export default function Index({
                 <footer className="mt-auto border-t border-slate-200/70 bg-white/70 backdrop-blur-xl">
                     <div className="mx-auto flex max-w-7xl items-center justify-center px-5 py-3 sm:px-6">
                         <p className="text-xs font-medium text-slate-400">
-                            © {new Date().getFullYear()} Emma Sarkilla · Check Sheet Prediktif
+                            © {new Date().getFullYear()} PT. Fuji Seat Indonesia
                         </p>
                     </div>
                 </footer>

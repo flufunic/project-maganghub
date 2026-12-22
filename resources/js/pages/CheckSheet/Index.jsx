@@ -454,9 +454,7 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
                 <footer className="relative z-10 mt-auto border-t border-slate-200/80 bg-white/60 backdrop-blur">
                     <div className="mx-auto flex max-w-[1800px] items-center justify-center px-6 py-3 text-center">
                         <p className="text-[11px] font-medium text-slate-400">
-                            © {new Date().getFullYear()} Emma Sarkilla
-                            <span className="mx-1.5 text-slate-300">·</span>
-                            Check Sheet Prediktif
+                            © {new Date().getFullYear()} PT. Fuji Seat Indonesia
                         </p>
                     </div>
                 </footer>

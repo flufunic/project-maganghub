@@ -82,7 +82,7 @@ export default function ProduksiLayout({
 
     const audioContextRef = useRef(null);
     const suaraAktifRef = useRef(false);
-    const notifikasiMenungguRef = useRef(false);
+    const notifikasiMenungguRef = useRef([]);
 
     const idNotifikasiSebelumnya = useRef(
         new Set((rrfNotifications?.daftar ?? []).map((item) => item.id))
@@ -92,11 +92,7 @@ export default function ProduksiLayout({
 
     // Ding dong dua nada
     // Alarm sirene: 3x dua nada
-    const putarSuaraNotifikasi = () => {
-        const audio = new Audio('/sounds/soundrrf.wav?v=1');
-        audio.volume = 1;
-        audio.play().catch((error) => console.error('Gagal memutar suara:', error));
-    };
+    const putarSuaraNotifikasi = () => {};
 
     // Browser hanya mengizinkan suara setelah ada interaksi pengguna.
     // Audio diaktifkan pada klik / tombol / sentuhan pertama.
@@ -122,9 +118,9 @@ export default function ProduksiLayout({
                 suaraAktifRef.current = true;
                 lepas();
 
-                if (notifikasiMenungguRef.current) {
-                    notifikasiMenungguRef.current = false;
-                    putarSuaraNotifikasi();
+                if (notifikasiMenungguRef.current.length) {
+                    putarSuaraNotifikasi(notifikasiMenungguRef.current);
+                    notifikasiMenungguRef.current = [];
                 }
             } catch (error) {
                 console.error('Gagal mengaktifkan audio:', error);
@@ -184,19 +180,20 @@ export default function ProduksiLayout({
 
         const daftarIDSekarang = new Set(daftarNotifikasi.map((item) => item.id));
 
-        const adaNotifikasiBaru = daftarNotifikasi.some(
+        const baru = daftarNotifikasi.filter(
             (item) => !idNotifikasiSebelumnya.current.has(item.id)
         );
 
         idNotifikasiSebelumnya.current = daftarIDSekarang;
 
-        if (!adaNotifikasiBaru) return;
+        if (!baru.length) return;
 
         if (suaraAktifRef.current) {
-            putarSuaraNotifikasi();
+            putarSuaraNotifikasi(baru);
         } else {
-            notifikasiMenungguRef.current = true;
+            notifikasiMenungguRef.current = baru;
         }
+
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [rrfNotifications, isMtc]);
 
@@ -448,7 +445,7 @@ export default function ProduksiLayout({
                 {/* FOOTER */}
                 <footer className="mt-auto border-t border-slate-200/70 bg-white/80">
                     <div className="mx-auto flex max-w-[1500px] items-center justify-center px-5 py-3 sm:px-6 lg:px-8">
-                        <p className="text-xs font-medium text-slate-400">© {new Date().getFullYear()} Repair Request Form</p>
+                        <p className="text-xs font-medium text-slate-400">© {new Date().getFullYear()} PT. Fuji Seat Indonesia</p>
                     </div>
                 </footer>
             </div>

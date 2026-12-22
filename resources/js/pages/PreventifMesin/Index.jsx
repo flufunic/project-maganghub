@@ -2143,7 +2143,7 @@ export default function Index({
                 <footer className="mt-auto border-t border-slate-200/70 bg-white">
                     <div className="flex w-full items-center justify-center px-6 py-3 text-center">
                         <p className="text-xs font-medium text-slate-400">
-                            © {new Date().getFullYear()} Emma Sarkilla · Schedule Preventif Mesin
+                            © {new Date().getFullYear()} PT. Fuji Seat Indonesia
                         </p>
                     </div>
                 </footer>

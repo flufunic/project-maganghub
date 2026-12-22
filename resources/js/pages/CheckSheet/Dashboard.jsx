@@ -733,7 +733,7 @@ export default function Dashboard({ tahun, divisi = [], laporan = [], total = {}
                 {/* FOOTER */}
                 <footer className="mt-auto border-t border-white/20 bg-[#061540]/50 backdrop-blur-2xl">
                     <div className="mx-auto flex min-h-[60px] max-w-[1600px] items-center justify-center px-5 text-center text-xs font-medium text-white/75 sm:px-6 lg:px-8">
-                        © {new Date().getFullYear()} Emma Sarkilla · Maintenance Monitoring System
+                        © {new Date().getFullYear()} PT. Fuji Seat Indonesia
                     </div>
                 </footer>
             </div>

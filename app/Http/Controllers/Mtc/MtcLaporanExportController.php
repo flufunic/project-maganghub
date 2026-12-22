@@ -92,7 +92,7 @@ class MtcLaporanExportController extends Controller
         $jenis    = (string) $request->input('jenis', 'reduce_pareto');
 
         $zona = $request->filled('zona') ? LaporanMesinService::normalZona($request->input('zona')) : null;
-        if ($zona !== null && !array_key_exists($zona, LaporanMesinService::ZONA_DIVISI)) {
+        if ($zona !== null && !array_key_exists($zona, LaporanMesinService::zonaDivisi())) {
             $zona = null;
         }
 
@@ -109,8 +109,9 @@ class MtcLaporanExportController extends Controller
             $spareparts = collect($l['sparepartMingguan'] ?? [])
                 ->filter(function ($sp) use ($zonaLantai) {
                     $div = mb_strtolower((string) ($sp['divisi'] ?? ''));
+                    $zonaDivisi = LaporanMesinService::zonaDivisi();
                     foreach ($zonaLantai as $zKode) {
-                        $zDiv = mb_strtolower((string) (LaporanMesinService::ZONA_DIVISI[$zKode] ?? ''));
+                        $zDiv = mb_strtolower((string) ($zonaDivisi[$zKode] ?? ''));
                         if ($zDiv !== '' && str_contains($div, $zDiv)) {
                             return true;
                         }
@@ -876,7 +877,7 @@ class MtcLaporanExportController extends Controller
 
         $semua  = $service->laporanBulanan($tahun, $bulan);
         $divisi = collect($semua['activity'])->firstWhere('rrf_id', $rrfId)['divisi'] ?? null;
-        $kode   = $divisi ? array_search($divisi, LaporanMesinService::ZONA_DIVISI, true) : false;
+        $kode   = $divisi ? array_search($divisi, LaporanMesinService::zonaDivisi(), true) : false;
         $zona   = $kode === false ? null : (string) $kode;
         $l      = $zona !== null ? $service->laporanBulanan($tahun, $bulan, $zona) : $semua;
         $nama   = $zona !== null ? "Zona {$zona} - {$divisi}" : 'Semua zona';

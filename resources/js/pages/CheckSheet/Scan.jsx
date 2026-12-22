@@ -616,7 +616,7 @@ export default function Scan({ notifikasi = [] }) {
                 <footer className="shrink-0 border-t border-slate-200/70 bg-white/70 backdrop-blur-xl">
                     <div className="flex w-full items-center justify-center px-5 py-1.5">
                         <p className="text-[10px] font-medium text-slate-400">
-                            © {new Date().getFullYear()} Check Sheet Prediktif
+                            © {new Date().getFullYear()} PT. Fuji Seat Indonesia
                         </p>
                     </div>
                 </footer>

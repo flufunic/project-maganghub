@@ -281,12 +281,14 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
 
                     <div className="flex flex-wrap items-center gap-2">
                         {ada && (
-                            <a
-                                href={`/mtc/laporan/analisa/${rrf.id}/export`}
-                                className="inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
-                            >
-                                <FileSpreadsheet className="h-4 w-4" /> Export Report Penanganan
-                            </a>
+                            <>
+                                <a
+                                    href={`/mtc/laporan/analisa/${rrf.id}/export`}
+                                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                                >
+                                    <FileSpreadsheet className="h-4 w-4" /> Export Report Penanganan
+                                </a>
+                            </>
                         )}
                         <Link
                             href="/mtc/laporan"

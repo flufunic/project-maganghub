@@ -455,7 +455,7 @@ export default function Pengiriman({ tahun, bulan, minggu = [] }) {
 
                 <footer className="mt-auto border-t border-white/15 bg-[#030a26]/45 backdrop-blur-2xl">
                     <div className="px-6 py-4 text-center text-xs font-medium text-white/70">
-                        © {new Date().getFullYear()} Emma Sarkilla · Check Sheet Prediktif
+                        © {new Date().getFullYear()} PT. Fuji Seat Indonesia
                     </div>
                 </footer>
             </div>

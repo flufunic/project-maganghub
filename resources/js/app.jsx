@@ -10,6 +10,7 @@ import { createInertiaApp } from '@inertiajs/react';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createRoot } from 'react-dom/client';
 import { SidebarNotificationProvider } from './Components/SidebarNotificationContext';
+import RrfSuaraGlobal from './Components/RrfSuaraGlobal'; // BARU
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
 
@@ -26,6 +27,7 @@ createInertiaApp({
         createRoot(el).render(
             <SidebarNotificationProvider initialPage={props.initialPage}>
                 <App {...props} />
+                <RrfSuaraGlobal /> {/* BARU */}
             </SidebarNotificationProvider>,
         );
     },

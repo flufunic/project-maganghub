@@ -872,9 +872,7 @@ export default function Riwayat({ pengirimans = [], divisis = [] }) {
                 <footer className="relative z-10 mt-auto border-t border-slate-200/80 bg-white/60 backdrop-blur">
                     <div className="mx-auto flex w-full max-w-7xl items-center justify-center px-5 py-3 sm:px-6 lg:px-8">
                         <p className="text-[11px] font-medium text-slate-400">
-                            © {new Date().getFullYear()} Emma Sarkilla
-                            <span className="mx-1.5 text-slate-300">·</span>
-                            Check Sheet Prediktif
+                            © {new Date().getFullYear()} PT. Fuji Seat Indonesia
                         </p>
                     </div>
                 </footer>

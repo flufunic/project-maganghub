@@ -17,7 +17,7 @@ export function CheckSheetRingkas({ divisi = [], laporan = [], rutin = {}, terbu
 
     const rutinSeries = divisi.map((d, i) => ({
         name: d,
-        type: 'line',
+        type: 'bar',
         color: divColor(d, i),
         values: laporan.map((m) => m.persen?.[d] ?? null),
     }));
@@ -58,7 +58,7 @@ export function CheckSheetRingkas({ divisi = [], laporan = [], rutin = {}, terbu
                 className="min-h-[260px] xl:col-span-7"
                 right={<Legend items={divisi.map((d, i) => ({ label: d, color: divColor(d, i) }))} />}
             >
-                <XYChart cats={cats} series={rutinSeries} animated={animated} />
+                <XYChart cats={cats} series={rutinSeries} maxY={100} suffix="%" animated={animated} />
             </Panel>
 
             <Panel
@@ -74,6 +74,7 @@ export function CheckSheetRingkas({ divisi = [], laporan = [], rutin = {}, terbu
                 }
             >
                 <XYChart cats={cats} series={abnSeries} stack labels="totals" animated={animated} />
+                
             </Panel>
 
             <Panel

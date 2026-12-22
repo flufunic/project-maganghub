@@ -389,6 +389,7 @@ export function XYChart({
     lineLabels = false,
     segLabels = false,
     maxBar = 44,
+    maxY,  
 }) {
     const uid = useId().replace(/:/g, '');
     const [hover, setHover] = useState(null);
@@ -433,7 +434,7 @@ export function XYChart({
                     })
                 );
 
-                const { max: yMax, step } = niceScale(raw);
+                const { max: yMax, step } = niceScale(maxY ?? raw);  
                 const nt = Math.round(yMax / step);
                 const dec = Number.isInteger(step) ? 0 : step < 0.1 ? 2 : 1;
 
