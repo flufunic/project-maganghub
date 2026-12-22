@@ -83,6 +83,7 @@ class MtcRepairClient
             'total'    => $totalApi ?? count($data),
             'fetched'  => count($data),
             'complete' => $totalApi === null || count($data) >= $totalApi,
+            'total_dari_api' => isset($json['total']) || isset($json['meta']['total']),
         ];
     }
 

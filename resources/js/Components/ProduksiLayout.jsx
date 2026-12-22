@@ -91,42 +91,11 @@ export default function ProduksiLayout({
     const pollingBerjalan = useRef(false);
 
     // Ding dong dua nada
-    const putarSuaraNotifikasi = async () => {
-        try {
-            const context = audioContextRef.current;
-            if (!context) return;
-
-            if (context.state === 'suspended') {
-                await context.resume();
-            }
-
-            if (context.state !== 'running') return;
-
-            const bunyikanNada = (frekuensi, waktuMulai, durasi) => {
-                const oscillator = context.createOscillator();
-                const gain = context.createGain();
-
-                oscillator.type = 'sine';
-                oscillator.frequency.setValueAtTime(frekuensi, waktuMulai);
-
-                gain.gain.setValueAtTime(0.001, waktuMulai);
-                gain.gain.exponentialRampToValueAtTime(0.35, waktuMulai + 0.04);
-                gain.gain.exponentialRampToValueAtTime(0.001, waktuMulai + durasi);
-
-                oscillator.connect(gain);
-                gain.connect(context.destination);
-
-                oscillator.start(waktuMulai);
-                oscillator.stop(waktuMulai + durasi);
-            };
-
-            const sekarang = context.currentTime;
-
-            bunyikanNada(880, sekarang, 0.45);
-            bunyikanNada(659.25, sekarang + 0.5, 0.65);
-        } catch (error) {
-            console.error('Gagal memutar suara notifikasi:', error);
-        }
+    // Alarm sirene: 3x dua nada
+    const putarSuaraNotifikasi = () => {
+        const audio = new Audio('/sounds/soundrrf.wav?v=1');
+        audio.volume = 1;
+        audio.play().catch((error) => console.error('Gagal memutar suara:', error));
     };
 
     // Browser hanya mengizinkan suara setelah ada interaksi pengguna.
@@ -191,9 +160,7 @@ export default function ProduksiLayout({
             });
         };
 
-        const interval = setInterval(() => {
-            if (document.visibilityState === 'visible') cekNotifikasi();
-        }, JEDA_POLLING);
+        const interval = setInterval(cekNotifikasi, JEDA_POLLING);
 
         const handleVisibilityChange = () => {
             if (document.visibilityState === 'visible') cekNotifikasi();

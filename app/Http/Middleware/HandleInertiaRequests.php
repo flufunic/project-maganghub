@@ -8,6 +8,9 @@ use App\Support\Waktu;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 use App\Models\CheckSheetNotification;
+use App\Services\MtcRepairSyncer;
+use Illuminate\Support\Facades\Cache;
+use function Illuminate\Support\defer;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -21,6 +24,12 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
+
+        if ($user && in_array($user->role, ['admin', 'pimpinan'], true)
+            && Cache::add('mtc-sync-jeda', true, 30)) {
+            defer(fn () => Cache::lock('mtc-sync', 120)
+                ->get(fn () => app(MtcRepairSyncer::class)->jalankan()));
+        }
 
         return [
             ...parent::share($request),

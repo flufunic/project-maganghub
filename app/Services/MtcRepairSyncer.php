@@ -135,7 +135,8 @@ class MtcRepairSyncer
 
         // Hapus hanya kalau respons API lengkap (bukan sebagian karena paginasi/filter/timeout)
         $total   = (int) ($response['total'] ?? 0);
-        $lengkap = count($data) >= $total;
+        $lengkap = $response['total_dari_api'] && $response['complete'];
+        
 
         if (!$lengkap) {
             Log::warning('Respons API QMOS tidak lengkap, penghapusan dilewati', [
