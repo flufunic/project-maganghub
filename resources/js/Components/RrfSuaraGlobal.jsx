@@ -31,7 +31,7 @@ const ucapkan = async (r) => {
 
     return new Promise((resolve) => {
         const u = new SpeechSynthesisUtterance(
-            `R R F telah masuk, ` +
+            `Repair Request Form telah masuk, ` +
             `dari divisi ${r.division_pelapor || 'tidak diketahui'}, ` +
             `lokasi ${r.location || 'tidak diketahui'}, ` +
             `dengan masalah ${r.problem || 'belum diisi'}`
