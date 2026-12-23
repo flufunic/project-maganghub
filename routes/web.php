@@ -85,6 +85,31 @@ Route::get('/check-sheet-dashboard', function (Request $request) {
     ]));
 })->name('check-sheet.dashboard');
 
+// Notifikasi suara RRF (publik) + sinkron QMOS otomatis
+Route::get('/mtc/rrf/notif-baru', function (Request $request) {
+    if (\Illuminate\Support\Facades\Cache::add('sync-qmos', true, 9)) {
+        dispatch(function () {
+            try {
+                \Illuminate\Support\Facades\Cache::lock('sync-qmos-jalan', 120)
+                    ->get(fn () => app(\App\Services\MtcRepairSyncer::class)->jalankan());
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error('Sinkron otomatis QMOS gagal: ' . $e->getMessage());
+            }
+        })->afterResponse();
+    }
+
+    $after = $request->integer('after_id');
+
+    return response()->json([
+        'latest_id' => (int) MtcRepair::max('id'),
+        'items' => $after
+            ? MtcRepair::where('id', '>', $after)
+                ->where(fn ($q) => $q->whereNull('sumber')->orWhere('sumber', '!=', 'excel'))
+                ->orderBy('id')->limit(5)
+                ->get(['id', 'problem', 'division_pelapor', 'location', 'machine'])
+            : [],
+    ]);
+})->middleware('throttle:60,1,rrf-suara')->name('mtc.rrf.notif-baru');
 
 /*
 |--------------------------------------------------------------------------
@@ -786,21 +811,6 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
     ->prefix('mtc/rrf')
     ->name('mtc.rrf.')
     ->group(function () {
-
-
-        Route::get('/notif-baru', function (Request $request) {
-            $after = $request->integer('after_id');
-
-            return response()->json([
-                'latest_id' => (int) MtcRepair::max('id'),
-                'items' => $after
-                    ? MtcRepair::where('id', '>', $after)
-                        ->where(fn ($q) => $q->whereNull('sumber')->orWhere('sumber', '!=', 'excel'))
-                        ->orderBy('id')->limit(5)
-                        ->get(['id', 'problem', 'division_pelapor', 'location', 'machine'])
-                    : [],
-            ]);
-        })->name('notif-baru');
 
         Route::get('/repair-mtc', [RepairMtcController::class, 'index'])
             ->name('repair-mtc.index');
