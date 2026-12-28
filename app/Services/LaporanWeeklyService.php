@@ -398,6 +398,7 @@ class LaporanWeeklyService
                 $down  = (int) $g->sum('menit');
                 $frek  = $g->count();
                 $belum = !$rows->has($m);
+                $berjalan = Carbon::create($tahun, $m, 1, 0, 0, 0, self::TZ)->endOfMonth()->isFuture();
 
                 $targetMtbf = $s->waktu_normal * $hk;   // 920 / 460 x hari kerja
 
@@ -409,7 +410,7 @@ class LaporanWeeklyService
                 $tgt[$i]     = (float) $s->target_mttr;
                 $tgtMtbf[$i] = round($targetMtbf, 1);
                 $mttr[$i]    = $frek ? round($down / $frek, 1) : null;
-                $mtbf[$i]    = ($frek === 0 && $belum) ? null : $this->mtbf($targetMtbf, $down, $frek);
+                $mtbf[$i]    = ($frek === 0 && ($belum || $berjalan)) ? null : $this->mtbf($targetMtbf, $down, $frek);
 
                 foreach ($zonaLantai as $z) {
                     $x  = $g->where('zona', $z);
@@ -417,7 +418,7 @@ class LaporanWeeklyService
                     $dt = (int) $x->sum('menit');
 
                     $mttrZona[$z][$i] = $f ? round($dt / $f, 1) : null;
-                    $mtbfZona[$z][$i] = ($f === 0 && $belum) ? null : $this->mtbf($targetMtbf, $dt, $f);
+                    $mtbfZona[$z][$i] = ($f === 0 && ($belum || $berjalan)) ? null : $this->mtbf($targetMtbf, $dt, $f);
                 }
             }
 

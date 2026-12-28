@@ -11,13 +11,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
 #[Fillable([
-    'name',
-    'email',
-    'password',
-    'role',
-    'divisi_id',
-    'is_active',
-    'must_change_password',
+    'name', 'email', 'password', 'role', 'divisi_id', 'is_active',
+    'must_change_password', 'menu_akses', 'plant', 'jabatan_id',
 ])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
@@ -33,11 +28,42 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'must_change_password' => 'boolean',
             'last_login_at' => 'datetime',
+            'menu_akses' => 'array',
         ];
     }
 
     public function divisi(): BelongsTo
     {
         return $this->belongsTo(Divisi::class);
+    }
+
+    public function setaraAdmin(): bool
+    {
+        return in_array($this->role, ['admin', 'pimpinan'], true);
+    }
+
+    public function jabatan(): BelongsTo
+    {
+        return $this->belongsTo(Jabatan::class);
+    }
+
+    // null = belum diatur, semua menu boleh
+    public function bolehMenu(string $key): bool
+    {
+        return $this->menu_akses === null || in_array($key, $this->menu_akses, true);
+    }
+
+    // halaman pertama setelah login: menu pertama yang boleh dibuka
+    public function halamanAwal(): string
+    {
+        foreach (config('menu') as $key => $menu) {
+            $cocokRole = $this->role === 'pimpinan' || $menu['grup'] !== 'pimpinan';
+
+            if ($cocokRole && $this->bolehMenu($key)) {
+                return $menu['url'];
+            }
+        }
+
+        return '/';
     }
 }

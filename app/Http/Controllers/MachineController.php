@@ -166,7 +166,7 @@ class MachineController extends Controller
      --------------------------------------------------------------- */
     public function syncQmos(Request $request)
     {
-        abort_unless($request->user()?->role === 'admin', 403);
+        abort_unless($request->user()?->setaraAdmin(), 403);
         @set_time_limit(300);
 
         try {
@@ -484,7 +484,7 @@ class MachineController extends Controller
      */
     public function setZona(Request $request)
     {
-        abort_unless($request->user()?->role === 'admin', 403);
+        abort_unless($request->user()?->setaraAdmin(), 403);
 
         $data = $request->validate([
             'zona'        => ['nullable', Rule::in(array_map('strval', array_keys(LaporanMesinService::zonaDivisi())))],

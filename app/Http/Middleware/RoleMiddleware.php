@@ -26,6 +26,11 @@ class RoleMiddleware
             return redirect('/login');
         }
 
+        // SPV (pimpinan) juga boleh memakai semua fitur Foreman (admin)
+        if ($user->role === 'pimpinan' && in_array('admin', $roles, true)) {
+            return $next($request);
+        }
+
         if (!in_array($user->role, $roles, true)) {
             abort(403, 'Anda tidak punya akses ke halaman ini.');
         }

@@ -205,7 +205,7 @@ class RepairMtcController extends Controller
 
     public function sync(Request $request, MtcRepairSyncer $syncer)
     {
-        abort_unless($request->user()?->role === 'admin', 403);
+        abort_unless($request->user()?->setaraAdmin(), 403);
 
         try {
             $h = $syncer->jalankan();

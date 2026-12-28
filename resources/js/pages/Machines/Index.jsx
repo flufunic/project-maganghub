@@ -370,7 +370,7 @@ const firstError = (errs) => Object.values(errs || {})[0] || 'Terjadi kesalahan.
 
 export default function Index({ units, filters = {}, stats = {}, options, zonaOptions = [], divisiCounts = {} }) {
     const { flash, auth } = usePage().props;
-    const isAdmin = auth?.user?.role === 'admin';
+    const isAdmin = ['admin', 'pimpinan'].includes(auth?.user?.role);
 
     const [showSidebar, setShowSidebar] = useState(false);
     const [f, setF] = useState(filters);

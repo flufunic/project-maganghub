@@ -33,6 +33,8 @@ use Illuminate\Support\Facades\Schema;
 class LaporanMesinService
 {
     private const TZ = 'Asia/Jakarta';
+    /** Target total per bulan dari Excel Resume Downtime. */
+    private const TARGET_EXCEL = [2024 => 1967, 2025 => 1225];
 
     /** @var array<string, Collection> hasil ambil() per kombinasi argumen */
     private array $memoAmbil = [];
@@ -697,6 +699,15 @@ class LaporanMesinService
             }
         }
 
+        // pakai target Excel kalau bulan itu tidak diisi di menu Target Repair
+        if (isset(self::TARGET_EXCEL[$y])) {
+            for ($i = 0; $i < 12; $i++) {
+                if (collect($menu)->every(fn ($m) => ($m[$i] ?? 0) <= 0)) {
+                    $total[$i] = self::TARGET_EXCEL[$y];
+                }
+            }
+        }
+
         return ['total' => $total, 'zona' => $zona];
     }
 
@@ -912,18 +923,7 @@ class LaporanMesinService
     /** Batas tahun yang ditampilkan di grafik tahunan: [awal, akhir]. */
     private function batasTahun(int $tahun): array
     {
-        if (isset($this->memoBatas[$tahun])) {
-            return $this->memoBatas[$tahun];
-        }
-
-        $r = MtcDowntimeHistory::query()->selectRaw('MIN(tahun) as t_min, MAX(tahun) as t_max')->first();
-
-        // Tampilkan semua tahun yang ada datanya, termasuk tahun setelah tahun terpilih
-        $akhir = max($tahun, (int) ($r?->t_max ?? 0));
-        $awal  = (int) ($r?->t_min ?: $tahun);
-        $awal  = max(min($awal, $tahun), $akhir - 9);
-
-        return $this->memoBatas[$tahun] = [$awal, $akhir];
+        return [$tahun - 2, $tahun];
     }
 
     /**

@@ -918,3 +918,15 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
             return response()->json($service->forUser($request->user()));
         })->name('sidebar.notifications');
     });
+
+Route::middleware(['auth', 'role:pimpinan'])
+    ->prefix('users')->name('users.')
+    ->controller(\App\Http\Controllers\UserController::class)
+    ->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::post('/roles', 'storeJabatan')->name('roles.store');
+        Route::delete('/roles/{jabatan}', 'destroyJabatan')->name('roles.destroy');
+        Route::put('/{user}', 'update')->name('update');
+        Route::delete('/{user}', 'destroy')->name('destroy');
+    });

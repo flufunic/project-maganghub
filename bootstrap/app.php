@@ -16,6 +16,8 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\HandleInertiaRequests::class,
         ]);
 
+        $middleware->web(append: [\App\Http\Middleware\MenuMiddleware::class]);
+
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
             'line.unlocked' => \App\Http\Middleware\EnsureLineUnlocked::class,

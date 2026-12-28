@@ -136,7 +136,7 @@ export default function Index({ checkSheets = [], checkSheet = null, line, flash
     const { auth, errors } = usePage().props;
 
     const role = auth?.user?.role;
-    const bolehKirim = !role || role === 'admin';
+    const bolehKirim = !role || role === 'admin' || role === 'pimpinan';
     const bolehKelola = !role || role === 'admin' || role === 'pimpinan';
 
     // Kalau controller mengirim 1 mesin (?mesin=ID), tampilkan hanya mesin itu.

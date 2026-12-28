@@ -3,7 +3,6 @@ import { router, usePage } from '@inertiajs/react';
 import { Bell, BellOff, FileText, Menu, X } from 'lucide-react';
 import FlashToast from './FlashToast';
 import SidebarMtcAdmin from './SidebarMtcAdmin';
-import SidebarMtcPimpinan from './SidebarMtcPimpinan';
 import HamburgerBadge from './HamburgerBadge';
 
 const BADGE = {
@@ -224,8 +223,7 @@ export default function ProduksiLayout({
 
     return (
         <>
-            {isAdminMtc && <SidebarMtcAdmin open={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
-            {isPimpinanMtc && <SidebarMtcPimpinan open={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
+            {isMtc && <SidebarMtcAdmin open={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
 
             <style>{`
                 @keyframes rrfFadeIn { from { opacity: 0; } to { opacity: 1; } }

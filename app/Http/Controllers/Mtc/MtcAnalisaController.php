@@ -146,7 +146,7 @@ class MtcAnalisaController extends Controller
     /** Admin: hapus analisa satu RRF (form kembali kosong). */
     public function hapus(Request $request, Rrf $rrf)
     {
-        abort_unless($request->user()?->role === 'admin', 403);
+        abort_unless($request->user()?->setaraAdmin(), 403);
         abort_unless($rrf->status === 'terverifikasi', 404);
 
         RrfAnalysis::where('rrf_id', $rrf->id)->delete();

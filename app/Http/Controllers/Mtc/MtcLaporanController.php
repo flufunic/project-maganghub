@@ -103,7 +103,7 @@ class MtcLaporanController extends Controller
             'kategori'      => collect(LaporanWeeklyService::KATEGORI)
                 ->map(fn ($label, $kode) => ['kode' => $kode, 'label' => $label])->values(),
             'peran'         => $peran,
-            'bisaEdit'      => $peran === 'admin',
+            'bisaEdit'      => in_array($peran, ['admin', 'pimpinan'], true),
         ]);
     }
 

@@ -134,7 +134,7 @@ export default function Index({
     role = null,
 }) {
     const isPimpinan = role === 'pimpinan';
-    const isAdmin = role === 'admin';
+    const isAdmin = ['admin', 'pimpinan'].includes(auth?.user?.role);
 
     const { flash = {} } = usePage().props;
 

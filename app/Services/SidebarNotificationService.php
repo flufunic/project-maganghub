@@ -100,6 +100,23 @@ class SidebarNotificationService
         }
 
         // Total untuk badge hamburger (hindari double counting parent+child)
+        // Buang notif dari menu yang tidak dicentang (null = semua menu)
+        $akses = $user->menu_akses;
+
+        if ($akses !== null) {
+            $peta = [
+                'preventif-approval' => ['approval'],
+                'check-sheets'       => ['check-sheet'],
+                'rrf'                => ['rrf', 'rrf-approval'],
+            ];
+
+            $counts = array_filter(
+                $counts,
+                fn ($key) => (bool) array_intersect($peta[$key] ?? [$key], $akses),
+                ARRAY_FILTER_USE_KEY
+            );
+        }
+
         $total = array_sum($counts);
 
         return [

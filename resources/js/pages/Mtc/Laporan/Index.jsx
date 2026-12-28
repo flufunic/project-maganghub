@@ -840,6 +840,122 @@ function WeeklyMingguan({ data, periode }) {
     );
 }
 
+/* ---------- GRAFIK DOWNTIME 3 TAHUN ---------- */
+const WARNA_THN = ['#10b981', '#94a3b8', '#2563eb']; // lama -> terbaru
+
+/** Garis melengkung halus, tidak melewati nilai titiknya. */
+const garisHalus = (pts) =>
+    pts.reduce((d, [x, y], i) => {
+        if (!i) return `M${x},${y}`;
+        const [px, py] = pts[i - 1];
+        const m = (px + x) / 2;
+        return `${d} C${m},${py} ${m},${y} ${x},${y}`;
+    }, '');
+
+const GrafikTahunan = React.memo(function GrafikTahunan({ data }) {
+    const [sembunyi, setSembunyi] = useState({});
+    const list = (data ?? []).slice(-3);
+    const n = list.length;
+    if (!n) return null;
+
+    const warna = WARNA_THN.slice(-n);
+    const kini = list[n - 1];
+    const seri = [
+        ...list.map((t, i) => ({ id: `a${t.tahun}`, nama: `${t.tahun}`, warna: warna[i], nilai: t.menit, batang: i === n - 1 })),
+        ...list.map((t, i) => ({ id: `t${t.tahun}`, nama: `Target ${t.tahun}`, warna: i === n - 1 ? '#f59e0b' : warna[i], nilai: t.target ?? [], target: true })),
+    ];
+    const tampil = seri.filter((s) => !sembunyi[s.id]);
+
+    const W = 960, H = 340, L = 48, R = 12, T = 24, B = 30;
+    const iw = W - L - R, ih = H - T - B, gw = iw / 12;
+    const maks = Math.max(1, ...tampil.flatMap((s) => s.nilai.map(Number)));
+    const step = langkahBulat(maks / 4);
+    const puncak = step * Math.ceil(maks / step);
+    const x = (i) => L + gw * i + gw / 2;
+    const y = (v) => T + ih - (Number(v || 0) / puncak) * ih;
+    const bw = Math.min(gw * 0.5, 40);
+
+    return (
+        <div>
+            <svg viewBox={`0 0 ${W} ${H}`} className="w-full select-none" role="img" aria-label="Downtime per bulan, 3 tahun terakhir">
+                <defs>
+                    <linearGradient id="batangKini" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#3b82f6" />
+                        <stop offset="100%" stopColor="#1e40af" />
+                    </linearGradient>
+                </defs>
+
+                {Array.from({ length: Math.round(puncak / step) + 1 }, (_, i) => i * step).map((v) => (
+                    <g key={v}>
+                        <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#eef2f7" />
+                        <text x={L - 8} y={y(v) + 3} fontSize="10" textAnchor="end" fill="#94a3b8">{angka(v)}</text>
+                    </g>
+                ))}
+
+                {BLN.map((b, i) => <text key={b} x={x(i)} y={H - 10} fontSize="11" textAnchor="middle" fill="#475569">{b}</text>)}
+
+                {/* batang tahun berjalan */}
+                {tampil.filter((s) => s.batang).map((s) => s.nilai.map((v, i) => {
+                    if (!v) return null;
+                    const atas = y(v), dasar = T + ih, r = Math.min(7, dasar - atas);
+                    const kiri = x(i) - bw / 2;
+                    return (
+                        <path key={i} fill="url(#batangKini)" d={`M${kiri},${dasar} V${atas + r} Q${kiri},${atas} ${kiri + r},${atas} H${kiri + bw - r} Q${kiri + bw},${atas} ${kiri + bw},${atas + r} V${dasar} Z`} />
+                    );
+                }))}
+
+                {/* garis tahun lama dan target */}
+                {tampil.filter((s) => !s.batang).map((s) => (
+                    <path key={s.id} d={garisHalus(s.nilai.map((v, i) => [x(i), y(v)]))} fill="none" stroke={s.warna} strokeWidth={s.target ? 1.8 : 2.8} strokeDasharray={s.target ? '6 5' : undefined} strokeOpacity={s.target ? 0.75 : 1} strokeLinecap="round" />
+                ))}
+
+                {/* angka tahun berjalan */}
+                {!sembunyi[`a${kini.tahun}`] && kini.menit.map((v, i) => v ? (
+                    <text key={i} x={x(i)} y={y(v) - 7} fontSize="11" fontWeight="700" textAnchor="middle" fill="#0f172a" stroke="#fff" strokeWidth="3" paintOrder="stroke">{angka(v)}</text>
+                ) : null)}
+
+                {/* tooltip: murni CSS, tidak memicu render React */}
+                {BLN.map((b, i) => {
+                    const lebar = 150, tinggi = 26 + tampil.length * 16;
+                    const tx = Math.min(Math.max(x(i) - lebar / 2, L), W - R - lebar);
+                    return (
+                        <g key={b} className="group">
+                            <rect x={L + gw * i} y={T} width={gw} height={ih} fill="transparent" />
+                            <g className="pointer-events-none invisible group-hover:visible">
+                                <line x1={x(i)} x2={x(i)} y1={T} y2={T + ih} stroke="#cbd5e1" />
+                                <rect x={tx} y={T} width={lebar} height={tinggi} rx="10" fill="#0b1a4d" />
+                                <text x={tx + 12} y={T + 17} fontSize="11" fontWeight="700" fill="#fff">{b}</text>
+                                {tampil.map((s, k) => (
+                                    <g key={s.id}>
+                                        <circle cx={tx + 15} cy={T + 30 + k * 16} r="3.5" fill={s.warna} />
+                                        <text x={tx + 25} y={T + 34 + k * 16} fontSize="10.5" fill="#cbd5e1">{s.nama}</text>
+                                        <text x={tx + lebar - 12} y={T + 34 + k * 16} fontSize="10.5" fontWeight="700" textAnchor="end" fill="#fff">{angka(s.nilai[i] || 0)}</text>
+                                    </g>
+                                ))}
+                            </g>
+                        </g>
+                    );
+                })}
+            </svg>
+
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+                {seri.map((s) => (
+                    <button
+                        key={s.id}
+                        type="button"
+                        aria-pressed={!sembunyi[s.id]}
+                        onClick={() => setSembunyi((v) => ({ ...v, [s.id]: !v[s.id] }))}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 ${sembunyi[s.id] ? 'opacity-40' : ''}`}
+                    >
+                        <i className={s.target ? 'w-4 border-t-2 border-dashed' : 'h-2.5 w-2.5 rounded-full'} style={s.target ? { borderColor: s.warna } : { background: s.warna }} />
+                        {s.nama}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+});
+
 /* ---------- TAB DOWNTIME: downtime per tahun dan per zona ---------- */
 
 function Downtime({ tahunan, zonaTahun }) {
@@ -853,16 +969,7 @@ function Downtime({ tahunan, zonaTahun }) {
                 <h3 className="mb-1 text-sm font-bold text-slate-900">Downtime per tahun (menit)</h3>
                 <p className="mb-2 text-xs text-slate-400">Garis kuning putus-putus = target. Sel merah = melewati target.</p>
 
-                {n > 0 && (
-                    <Grafik
-                        labels={BLN}
-                        seri={[{ nama: `${list[n - 1].tahun}`, warna: '#2563eb', nilai: list[n - 1].menit }]}
-                        garis={[
-                            ...list.slice(0, -1).map((t, i) => ({ nama: `${t.tahun}`, warna: ['#94a3b8', '#10b981', '#8b5cf6'][(n - 2 - i) % 3], nilai: t.menit, solid: true })),
-                            { nama: `Target ${list[n - 1].tahun}`, warna: '#f59e0b', nilai: list[n - 1].target },
-                        ]}
-                    />
-                )}
+            <GrafikTahunan data={tahunan?.tahunList} />
 
                 <div className="mt-3 overflow-x-auto rounded-2xl border border-slate-100">
                     <table className="w-full min-w-[780px] border-separate border-spacing-0">
@@ -874,13 +981,25 @@ function Downtime({ tahunan, zonaTahun }) {
                             </tr>
                         </thead>
                         <tbody>
+                            {/* data aktual */}
                             {list.map((t) => (
                                 <tr key={t.tahun}>
                                     <Td className="font-semibold text-slate-700">{t.tahun}</Td>
                                     {t.menit.map((v, i) => (
-                                        <Td key={i} className={`px-2 text-center ${v ? 'font-semibold' : 'text-slate-300'} ${t.target && t.target[i] > 0 && v > t.target[i] ? 'bg-rose-50 !text-rose-600' : ''}`}>{v ? angka(v) : '·'}</Td>
+                                        <Td key={i} className={`px-2 text-center ${v ? 'font-semibold' : 'text-slate-300'} ${t.target?.[i] > 0 && v > t.target[i] ? 'bg-rose-50 !text-rose-600' : ''}`}>{v ? angka(v) : '·'}</Td>
                                     ))}
                                     <Td className="text-right font-bold text-slate-900">{angka(jumlah(t.menit))}</Td>
+                                </tr>
+                            ))}
+
+                            {/* target */}
+                            {list.map((t) => (
+                                <tr key={`target-${t.tahun}`} className="bg-amber-50/60">
+                                    <Td className="whitespace-nowrap font-semibold text-amber-800">Target {t.tahun}</Td>
+                                    {(t.target ?? []).map((v, i) => (
+                                        <Td key={i} className="px-2 text-center font-semibold text-amber-700">{v ? angka(v) : '·'}</Td>
+                                    ))}
+                                    <Td className="text-right font-bold text-amber-800">{angka(jumlah(t.target ?? []))}</Td>
                                 </tr>
                             ))}
                         </tbody>

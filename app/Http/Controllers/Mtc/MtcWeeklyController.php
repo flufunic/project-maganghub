@@ -41,7 +41,7 @@ class MtcWeeklyController extends Controller
 
     private function adminSaja(Request $request): void
     {
-        abort_unless($request->user()?->role === 'admin', 403);
+        abort_unless($request->user()?->setaraAdmin(), 403);
     }
 
     /** Halaman Weekly Report (Resume + Laporan + Klasifikasi + Pengaturan). */

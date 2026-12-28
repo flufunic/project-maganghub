@@ -22,6 +22,7 @@ import {
     Bell,
     Volume2,
     VolumeX,
+    Users,
 } from 'lucide-react';
 import { useSidebarNotifications } from './SidebarNotificationContext';
 
@@ -48,6 +49,7 @@ const ICONS = {
     divisi: Layers,
     barcode: QrCode,
     laporanMesin: BarChart3,
+    users: Users,
 };
 
 function Icon({ type, className = 'h-5 w-5' }) {
@@ -181,7 +183,38 @@ const LAPORAN_MESIN = {
     match: (p) => mulai(p, '/mtc/laporan'),
 };
 
+const MANAJEMEN_USER = {
+    key: 'users',
+    href: '/users',
+    icon: 'users',
+    title: 'Manajemen User',
+    desc: 'Akun & hak akses',
+    match: (p) => mulai(p, '/users'),
+};
 
+/* ------------------------------------------------------------------
+| HAK AKSES
+------------------------------------------------------------------ */
+
+// key sidebar yang namanya beda dengan key di config/menu.php
+const KUNCI_AKSES = {
+    'preventif-approval': 'approval',
+    'check-sheets': 'check-sheet',
+    'cetak-barcode': 'check-sheet',
+    'daftar-mesin': 'machines',
+    'laporan-mesin': 'laporan-mtc',
+};
+
+// akses null = belum diatur, semua menu tampil
+const saring = (menus, akses) =>
+    menus.flatMap((m) => {
+        const anak = m.children ? saring(m.children, akses) : undefined;
+        const kunci = m.akses ?? [KUNCI_AKSES[m.key] ?? m.key]; 
+        const boleh = !akses || kunci.some((k) => akses.includes(k));
+
+        // induk tidak boleh tapi anaknya boleh: anak naik jadi menu biasa
+        return boleh ? [{ ...m, children: anak }] : (anak ?? []);
+    });
 
 /* ------------------------------------------------------------------
 | MENU PER ROLE
@@ -203,8 +236,7 @@ const ROLES = {
                         desc: 'Approval & monitoring',
                         match: (p) =>
                             p === '/pimpinan' ||
-                            p.startsWith('/pimpinan/laporan') ||
-                            p.startsWith('/laporan-mingguan'),
+                            p.startsWith('/pimpinan/laporan')
                     },
                     {
                         key: 'checksheet-mingguan',
@@ -217,19 +249,21 @@ const ROLES = {
                     {
                         ...MENU.rrf,
                         desc: 'Verifikasi permintaan perbaikan',
+                        akses: ['rrf', 'rrf-approval'],
                     },
-                    LAPORAN_MESIN,
+                    MANAJEMEN_USER,
                 ],
             },
             {
                 judul: 'Menu Maintenance',
                 menus: [
-                    MENU.preventif,
+                    { ...MENU.preventif, children: [LAPORAN_MINGGUAN] },
                     MENU.checksheetPreventif,
                     MENU.schedule,
                     { ...MENU.checksheet, children: [MASTER_DIVISI, CETAK_BARCODE] },
                     MENU.overhaul,
                     MENU.joken,
+                    LAPORAN_MESIN,
                     MENU.sop,
                     MENU.mesin,
                 ],
@@ -394,7 +428,9 @@ export default function Sidebar({ open, onClose }) {
     const { url, props } = usePage();
     const user = props.auth?.user;
     const config = getRole(user?.role);
-    const groups = config.groups;
+    const groups = config.groups
+        .map((g) => ({ ...g, menus: saring(g.menus, props.menuAkses) }))
+        .filter((g) => g.menus.length > 0);
 
     const path = url.split('?')[0];
 
@@ -638,7 +674,7 @@ export default function Sidebar({ open, onClose }) {
                             <p className="truncate text-[13px] font-semibold text-white">{user?.name ?? config.label}</p>
                             <p className="truncate text-[11px] capitalize text-slate-400">
                                 {user?.divisi ? `${user.divisi} · ` : ''}
-                                {user?.role?.replace('_', ' ') ?? config.label}
+                                {user?.jabatan ?? user?.role?.replace('_', ' ') ?? config.label}
                             </p>
                         </div>
 

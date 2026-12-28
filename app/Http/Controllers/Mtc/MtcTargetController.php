@@ -14,7 +14,7 @@ class MtcTargetController extends Controller
     /** Admin: simpan target semua zona sekaligus untuk satu bulan. */
     public function simpan(Request $request)
     {
-        abort_unless($request->user()?->role === 'admin', 403);
+        abort_unless($request->user()?->setaraAdmin(), 403);
 
         $data = $request->validate([
             'tahun'                 => ['required', 'integer', 'between:2020,2100'],

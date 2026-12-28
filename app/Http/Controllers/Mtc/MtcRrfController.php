@@ -444,7 +444,7 @@ class MtcRrfController extends Controller
 
     public function kirim(Request $request, Rrf $rrf)
     {
-        abort_unless($request->user()?->role === 'admin', 403);
+        abort_unless($request->user()?->setaraAdmin(), 403);
 
         if (!in_array($rrf->status, self::BISA_DIEDIT, true)) {
             return back()->with('error', 'RRF tidak dapat dikirim pada status ini.');

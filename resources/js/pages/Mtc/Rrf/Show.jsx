@@ -1269,7 +1269,7 @@ export default function Show({
     const { auth, flash = {} } = usePage().props;
 
     const role = roleProp ?? auth?.user?.role;
-    const isAdmin = role === 'admin';
+    const isAdmin = ['admin', 'pimpinan'].includes(auth?.user?.role);
     const isPimpinan = role === 'pimpinan';
 
     const repair = mtcRepair ?? {};
