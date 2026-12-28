@@ -905,8 +905,21 @@ const GrafikTahunan = React.memo(function GrafikTahunan({ data }) {
                 }))}
 
                 {/* garis tahun lama dan target */}
+                {/* garis tahun lama dan target */}
                 {tampil.filter((s) => !s.batang).map((s) => (
-                    <path key={s.id} d={garisHalus(s.nilai.map((v, i) => [x(i), y(v)]))} fill="none" stroke={s.warna} strokeWidth={s.target ? 1.8 : 2.8} strokeDasharray={s.target ? '6 5' : undefined} strokeOpacity={s.target ? 0.75 : 1} strokeLinecap="round" />
+                    <g key={s.id}>
+                        <polyline
+                            points={s.nilai.map((v, i) => `${x(i)},${y(v)}`).join(' ')}
+                            fill="none"
+                            stroke={s.warna}
+                            strokeWidth={s.target ? 1.8 : 2.5}
+                            strokeDasharray={s.target ? '6 5' : undefined}
+                            strokeOpacity={s.target ? 0.75 : 1}
+                        />
+                        {!s.target && s.nilai.map((v, i) => (
+                            <circle key={i} cx={x(i)} cy={y(v)} r="4.5" fill="#fff" stroke={s.warna} strokeWidth="2.5" />
+                        ))}
+                    </g>
                 ))}
 
                 {/* angka tahun berjalan */}
@@ -1502,7 +1515,13 @@ export default function Index({
     const [zonaPilih, setZonaPilih] = useState('');
 
     // List problem: 'bulan' = bulan terpilih, 'tahun' = setahun
-    const [listMode, setListMode] = useState('bulan');
+    const [listMode, setListMode] = useState(() =>
+        typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'tahun' ? 'tahun' : 'bulan');
+
+    // ingat posisi terakhir untuk tombol kembali di Analisa dan Report
+    useEffect(() => {
+        sessionStorage.setItem('laporanKembali', `/mtc/laporan?${new URLSearchParams({ ...filters, tab, mode: listMode })}`);
+    }, [filters, tab, listMode]);
 
     // Kartu ringkasan: 'bulan' = bulan terpilih, 'tahun' = setahun
     const [rentang, setRentang] = useState('bulan');

@@ -7,6 +7,7 @@ use App\Models\Rrf;
 use App\Models\RrfAnalysis;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
@@ -17,6 +18,7 @@ class MtcAnalisaController extends Controller
         'why_1', 'why_2', 'why_3', 'why_4', 'why_5', 'root_cause',
         'cm_what', 'cm_why', 'cm_where', 'cm_when', 'cm_who', 'cm_how',
         'pic_followup', 'target_selesai', 'evaluasi', 'hasil',
+        'part_name', 'part_no', 'preventive_text', 'berulang_text',
     ];
 
     /** Admin dan Pimpinan: lihat / isi analisa satu RRF terverifikasi. */
@@ -58,6 +60,10 @@ class MtcAnalisaController extends Controller
         $isi = $analisa ? $analisa->only(self::FIELD) : array_fill_keys(self::FIELD, null);
         $isi['target_selesai'] = $analisa?->target_selesai?->format('Y-m-d');
 
+        foreach (RrfAnalysis::LAMPIRAN as $k) {
+            $isi[$k] = $analisa?->lampiran($k) ?? [];
+        }
+
         return Inertia::render('Mtc/Laporan/Analisa', [
             'rrf' => [
                 'id'              => $rrf->id,
@@ -85,7 +91,7 @@ class MtcAnalisaController extends Controller
         ]);
     }
 
-    /** Admin: simpan analisa, lalu kembali ke Laporan tab Activity. */
+    /** Admin: simpan analisa beserta gambar, lalu buka report. */
     public function simpan(Request $request, Rrf $rrf)
     {
         $user = $request->user();
@@ -93,34 +99,42 @@ class MtcAnalisaController extends Controller
         abort_unless($user?->role === 'admin', 403);
         abort_unless($rrf->status === 'terverifikasi', 404);
 
-        $data = $request->validate([
+        $m4    = ['man', 'machine', 'material', 'method', 'environment'];
+        $rules = [
             'jenis_problem'     => ['nullable', Rule::in(['baru', 'berulang'])],
             'faktor'            => ['nullable', Rule::in(['internal', 'eksternal'])],
-            'kategori_4m'       => ['nullable', Rule::in(['man', 'machine', 'material', 'method', 'environment'])],
+            'kategori_4m'       => ['nullable', Rule::in($m4)],
             'temporary_action'  => ['nullable', 'string', 'max:2000'],
             'cek_4m'            => ['nullable', 'array', 'max:20'],
-            'cek_4m.*.kategori' => ['nullable', Rule::in(['man', 'machine', 'material', 'method', 'environment'])],
+            'cek_4m.*.kategori' => ['nullable', Rule::in($m4)],
             'cek_4m.*.potensi'  => ['nullable', 'string', 'max:255'],
             'cek_4m.*.std'      => ['nullable', 'string', 'max:255'],
             'cek_4m.*.act'      => ['nullable', 'string', 'max:255'],
             'cek_4m.*.hasil'    => ['nullable', Rule::in(['O', 'X'])],
-            'why_1'             => ['nullable', 'string', 'max:1000'],
-            'why_2'             => ['nullable', 'string', 'max:1000'],
-            'why_3'             => ['nullable', 'string', 'max:1000'],
-            'why_4'             => ['nullable', 'string', 'max:1000'],
-            'why_5'             => ['nullable', 'string', 'max:1000'],
             'root_cause'        => ['nullable', 'string', 'max:2000'],
-            'cm_what'           => ['nullable', 'string', 'max:1000'],
-            'cm_why'            => ['nullable', 'string', 'max:1000'],
-            'cm_where'          => ['nullable', 'string', 'max:1000'],
-            'cm_when'           => ['nullable', 'string', 'max:1000'],
-            'cm_who'            => ['nullable', 'string', 'max:1000'],
-            'cm_how'            => ['nullable', 'string', 'max:1000'],
             'pic_followup'      => ['nullable', 'string', 'max:255'],
             'target_selesai'    => ['nullable', 'date'],
             'evaluasi'          => ['nullable', 'string', 'max:2000'],
             'hasil'             => ['nullable', Rule::in(['efektif', 'belum_efektif'])],
-        ]);
+            'part_name'         => ['nullable', 'string', 'max:255'],
+            'part_no'           => ['nullable', 'string', 'max:255'],
+            'preventive_text'   => ['nullable', 'string', 'max:2000'],
+            'berulang_text'     => ['nullable', 'string', 'max:2000'],
+            'corrective_text'   => ['nullable', 'string', 'max:2000'],
+        ];
+
+        foreach (['why_1', 'why_2', 'why_3', 'why_4', 'why_5', 'cm_what', 'cm_why', 'cm_where', 'cm_when', 'cm_who', 'cm_how'] as $k) {
+            $rules[$k] = ['nullable', 'string', 'max:1000'];
+        }
+
+        foreach (RrfAnalysis::LAMPIRAN as $k) {
+            $rules[$k]           = ['nullable', 'array', 'max:5'];
+            $rules["{$k}.*.path"] = ['nullable', 'string'];
+            $rules["{$k}.*.ket"]  = ['nullable', 'string', 'max:500'];
+            $rules["{$k}.*.file"] = ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:4096'];
+        }
+
+        $data = $request->validate($rules);
 
         // Baris 4M tanpa "potensi problem" dibuang.
         $data['cek_4m'] = collect($data['cek_4m'] ?? [])
@@ -134,11 +148,35 @@ class MtcAnalisaController extends Controller
             $analisa->created_by = $user->id;
         }
 
+        $buang = [];
+        $semua = $request->all();
+
+        foreach (RrfAnalysis::LAMPIRAN as $k) {
+            $lama = collect($analisa->{$k})->pluck('path')->all();
+            $baru = [];
+
+            foreach ($semua[$k] ?? [] as $f) {
+                if (isset($f['file'])) {
+                    $path = $f['file']->store("rrf-analisa/{$rrf->id}", 'public');
+                } elseif (in_array($f['path'] ?? null, $lama, true)) {
+                    $path = $f['path'];   // hanya path milik analisa ini yang diterima
+                } else {
+                    continue;
+                }
+
+                $baru[] = ['path' => $path, 'ket' => $f['ket'] ?? null];
+            }
+
+            $buang    = array_merge($buang, array_diff($lama, array_column($baru, 'path')));
+            $data[$k] = $baru;
+        }
+
         $analisa->fill($data);
         $analisa->updated_by = $user->id;
         $analisa->save();
 
-        // Kembali ke Laporan, tab Activity, di periode tempat RRF ini berada (WIB).
+        Storage::disk('public')->delete($buang);
+
         return redirect('/mtc/laporan/analisa/' . $rrf->id . '/report')
             ->with('success', 'Analisa berhasil disimpan.');
     }
@@ -150,6 +188,7 @@ class MtcAnalisaController extends Controller
         abort_unless($rrf->status === 'terverifikasi', 404);
 
         RrfAnalysis::where('rrf_id', $rrf->id)->delete();
+        Storage::disk('public')->deleteDirectory("rrf-analisa/{$rrf->id}");
 
         return redirect('/mtc/laporan/analisa/' . $rrf->id)
             ->with('success', 'Analisa berhasil dihapus.');

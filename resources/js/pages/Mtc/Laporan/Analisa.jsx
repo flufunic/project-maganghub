@@ -3,6 +3,9 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { AlertTriangle, ArrowLeft, FileSpreadsheet, Image as ImageIcon, Plus, Save, Search, Trash2 } from 'lucide-react';
 
 import ProduksiLayout from '../../../Components/ProduksiLayout';
+import BagianReport from '../../../Components/MtcBagianReport';
+
+const urlKembali = () => sessionStorage.getItem('laporanKembali') || '/mtc/laporan?tab=list';
 
 const card =
     'rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_40px_-12px_rgba(15,23,42,0.12)]';
@@ -231,7 +234,9 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
 
     // Klik "Ya, simpan" -> baru kirim ke server
     const kirim = () => {
-        form.put(`/mtc/laporan/analisa/${rrf.id}`, {
+        form.transform((d) => ({ ...d, _method: 'put' }));
+        form.post(`/mtc/laporan/analisa/${rrf.id}`, {
+            forceFormData: true,
             preserveScroll: true,
             onFinish: () => setKonfirmasi(false),
         });
@@ -291,7 +296,7 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                             </>
                         )}
                         <Link
-                            href="/mtc/laporan"
+                            href={urlKembali()}
                             className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
                         >
                             <ArrowLeft className="h-4 w-4" /> Laporan
@@ -345,9 +350,6 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                     </Field>
                     <Field label="Kategori 4M + 1E" error={errors.kategori_4m}>
                         <Pilihan nilai={data.kategori_4m} opsi={M4} onChange={(v) => setData('kategori_4m', v)} disabled={!bisaEdit} />
-                    </Field>
-                    <Field label="Temporary action (tindakan sementara)" error={errors.temporary_action}>
-                        <textarea rows={2} value={data.temporary_action} onChange={set('temporary_action')} disabled={!bisaEdit} className={inputCls} />
                     </Field>
                 </Seksi>
 
@@ -427,6 +429,7 @@ export default function Analisa({ rrf, analisa, ada, pernah, bisaEdit }) {
                     </div>
                 </Seksi>
 
+                <BagianReport form={form} disabled={!bisaEdit} />
                 {/* TINDAK LANJUT */}
                 <Seksi judul="Tindak lanjut">
                     <div className="grid gap-4 sm:grid-cols-2">
