@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Services\Excel\FormalExcelTemplate;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Concerns\FromArray;
@@ -135,30 +136,15 @@ class LaporanMingguanExport implements FromArray, WithColumnWidths, WithEvents, 
         $week = $this->meta['week'] ?? '';
         $rentang = $this->meta['rentang'] ?? '';
 
-        // judul
-        $this->sel($s, 1, self::KOLOM, $r, 'LAPORAN PREVENTIF MINGGUAN', $this->gaya([
-            'fill' => self::C_JUDUL,
-            'warna' => 'FFFFFF',
-            'bold' => true,
-            'size' => 16,
-            'h' => Alignment::HORIZONTAL_CENTER,
-        ]));
-        $s->getRowDimension($r)->setRowHeight(36);
-        $r++;
-
-        // sub judul
-        $this->sel($s, 1, self::KOLOM, $r, 'WEEK ' . $week . '   ·   ' . $rentang, $this->gaya([
-            'fill' => self::C_SUBJUDUL,
-            'warna' => 'FFFFFF',
-            'bold' => true,
-            'size' => 11,
-            'h' => Alignment::HORIZONTAL_CENTER,
-        ]));
-        $s->getRowDimension($r)->setRowHeight(22);
-        $r++;
-
-        $s->getRowDimension($r)->setRowHeight(8);
-        $r++;
+        $r = FormalExcelTemplate::applyHeader($s, self::KOLOM, [
+            'judul' => 'LAPORAN PREVENTIF MINGGUAN',
+            'subjudul' => 'WEEK ' . $week . '   ·   ' . $rentang,
+            'no_dokumen' => 'FJI-MTC-PRV-W' . ($week ?: '00'),
+            'tgl_terbit' => date('d-M-y'),
+            'tgl_revisi' => '-',
+            'revisi' => '-',
+            'halaman' => '1/1',
+        ], $r, true);
 
         // blok informasi
         [$fillStatus, $warnaStatus] = $this->warnaStatus((string) ($this->meta['status'] ?? 'draft'));
@@ -350,45 +336,13 @@ class LaporanMingguanExport implements FromArray, WithColumnWidths, WithEvents, 
 
     private function tandaTangan(Worksheet $s, int $r): int
     {
-        $blok = [
-            [2, 5, 'DIBUAT OLEH'],
-            [6, 9, 'DIPERIKSA OLEH'],
-            [10, 13, 'DISETUJUI OLEH'],
-        ];
+        $akhir = FormalExcelTemplate::applyFooter($s, $r, self::KOLOM, [
+            'approved_name' => 'Manager',
+            'checked_name' => 'Supervisor',
+            'issued_name' => 'Foreman',
+        ]);
 
-        foreach ($blok as [$dari, $sampai, $judul]) {
-            $this->sel($s, $dari, $sampai, $r, $judul, $this->gaya([
-                'bold' => true,
-                'fill' => self::C_HEADER,
-                'garis' => true,
-                'h' => Alignment::HORIZONTAL_CENTER,
-            ]));
-        }
-        $s->getRowDimension($r)->setRowHeight(22);
-        $r++;
-
-        foreach ($blok as [$dari, $sampai]) {
-            $this->sel($s, $dari, $sampai, $r, '( ........................................ )', $this->gaya([
-                'garis' => true,
-                'h' => Alignment::HORIZONTAL_CENTER,
-                'v' => Alignment::VERTICAL_BOTTOM,
-                'warna' => self::C_REDUP,
-            ]));
-        }
-        $s->getRowDimension($r)->setRowHeight(64);
-        $r++;
-
-        $s->getRowDimension($r)->setRowHeight(8);
-        $r++;
-
-        $this->sel($s, 1, self::KOLOM, $r, 'Dokumen dibuat otomatis oleh Maintenance Management System  ·  ' . now()->translatedFormat('d F Y H:i'), $this->gaya([
-            'italic' => true,
-            'size' => 8,
-            'warna' => self::C_REDUP,
-            'h' => Alignment::HORIZONTAL_RIGHT,
-        ]));
-
-        return $r + 1;
+        return $akhir + 1;
     }
 
     private function aturCetak(Worksheet $s, int $akhir): void

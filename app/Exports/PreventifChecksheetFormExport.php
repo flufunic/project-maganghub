@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Services\Excel\FormalExcelTemplate;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -116,57 +117,15 @@ class PreventifChecksheetFormExport
         $s->getColumnDimension($cKet)->setWidth(30);
 
         // ---------- KEPALA FORM (baris 1-5) ----------
-        $cJudulAkhir = $this->col($last - 9);
-
-        $s->mergeCells('A1:B5');
-
-        $s->mergeCells("C1:{$cJudulAkhir}3");
-        $this->put($s, 'C1', 'CHECK LIST PREVENTIF MAINTENANCE');
-        $s->getStyle('C1')->getFont()->setBold(true)->setSize(14);
-        $this->center($s, "C1:{$cJudulAkhir}3");
-
-        $s->mergeCells("C4:{$cJudulAkhir}5");
-        $this->put($s, 'C4', 'NAMA EQUIPMENT: ' . $d['nama_equipment']);
-        $s->getStyle('C4')->getFont()->setBold(true)->setSize(10);
-        $this->left($s, "C4:{$cJudulAkhir}5");
-
-        $iL1 = $this->col($last - 8);
-        $iL2 = $this->col($last - 7);
-        $iV1 = $this->col($last - 6);
-        $iV2 = $this->col($last - 4);
-
-        $info = [
-            1 => ['No. Dokumen', $d['nomor_dokumen'] ?? ''],
-            2 => ['Tgl. Terbit', ''],
-            3 => ['Tgl. Revisi', ''],
-            4 => ['Revisi', ''],
-            5 => ['Halaman', '1'],
-        ];
-
-        foreach ($info as $r => [$label, $nilai]) {
-            $s->mergeCells("{$iL1}{$r}:{$iL2}{$r}");
-            $s->mergeCells("{$iV1}{$r}:{$iV2}{$r}");
-            $this->put($s, "{$iL1}{$r}", $label);
-            $this->put($s, "{$iV1}{$r}", $nilai);
-        }
-
-        $this->left($s, "{$iL1}1:{$iV2}5");
-
-        // kotak tanda tangan
-        $tD = $this->col($last - 3);
-        $tP = $this->col($last - 2);
-        $tB1 = $this->col($last - 1);
-
-        $this->put($s, "{$tD}1", 'Disetujui');
-        $this->put($s, "{$tP}1", 'Diperiksa');
-        $s->mergeCells("{$tB1}1:{$cL}1");
-        $this->put($s, "{$tB1}1", 'Dibuat');
-        $s->mergeCells("{$tD}2:{$tD}5");
-        $s->mergeCells("{$tP}2:{$tP}5");
-        $s->mergeCells("{$tB1}2:{$cL}5");
-        $this->center($s, "{$tD}1:{$cL}5");
-
-        $this->box($s, "A1:{$cL}5");
+        FormalExcelTemplate::applyHeader($s, $last, [
+            'judul' => 'CHECK LIST PREVENTIF MAINTENANCE',
+            'subjudul' => 'NAMA EQUIPMENT: ' . $d['nama_equipment'],
+            'no_dokumen' => $d['nomor_dokumen'] ?? '-',
+            'tgl_terbit' => date('d-M-y'),
+            'tgl_revisi' => '-',
+            'revisi' => '-',
+            'halaman' => '1/1',
+        ], 1, false);
 
         // ---------- IDENTITAS (baris 7-11) ----------
         $identitas = [
@@ -379,13 +338,20 @@ class PreventifChecksheetFormExport
         $this->center($s, "{$cStdA}{$ah}:{$cL}" . ($ah + 2));
         $this->box($s, "{$cStdA}{$ah}:{$cL}" . ($ah + 2));
 
+        // ---------- FOOTER FORMAL (Revisi & Approved/Checked/Issued) ----------
+        $footerEnd = FormalExcelTemplate::applyFooter($s, $akhirAbn + 1, $last, [
+            'approved_name' => 'Manager',
+            'checked_name' => 'Supervisor',
+            'issued_name' => 'Foreman',
+        ]);
+
         // ---------- CETAK ----------
         $s->getPageSetup()
             ->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)
             ->setPaperSize(PageSetup::PAPERSIZE_A4)
             ->setFitToWidth(1)
             ->setFitToHeight(0);
-        $s->getPageSetup()->setPrintArea("A1:{$cL}{$akhirAbn}");
+        $s->getPageSetup()->setPrintArea("A1:{$cL}{$footerEnd}");
         $s->getSheetView()->setZoomScale(90);
         $s->setShowGridlines(false);
 

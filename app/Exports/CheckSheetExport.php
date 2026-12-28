@@ -4,12 +4,14 @@ namespace App\Exports;
 
 use App\Models\CheckSheet;
 use App\Models\Line;
+use App\Services\Excel\FormalExcelTemplate;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -58,6 +60,7 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
      *   'B' => [...],
      * ]
      */
+    protected array $checkSheetMeta = [];
     protected array $blok = [];
 
     // Bagian "CATATAN CHECKLIST" (mode Plan/Act & mode biasa).
@@ -428,35 +431,31 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
             1
         )->translatedFormat('F Y');
 
-        $rows = [];
-
-        /*
-        |--------------------------------------------------------------------------
-        | JUDUL
-        |--------------------------------------------------------------------------
-        */
-
-        $rows[] = $this->makeRow([
-            $checkSheet->nama_checksheet,
-        ]);
-
-        $rows[] = $this->makeRow([
-            'CHECK SHEET',
-        ]);
-
-        /*
-        |--------------------------------------------------------------------------
-        | INFORMASI DOKUMEN
-        |--------------------------------------------------------------------------
-        */
-
-        $rows[] = $this->makeRow([
-            'Nomor Dokumen: ' . ($checkSheet->nomor_dokumen ?? '')
-            . '     |     Divisi: ' . ($checkSheet->divisi->nama_divisi ?? '')
+        $infoBar = 'Divisi: ' . ($checkSheet->divisi->nama_divisi ?? '')
             . ($line ? '     |     Mesin/Line: ' . $line->nama_line : '')
             . ($this->shiftPilihan !== 'all' ? '     |     Shift: ' . $this->shiftPilihan : '')
-            . '     |     Bulan: ' . $namaBulan,
-        ]);
+            . '     |     Bulan: ' . $namaBulan;
+
+        $this->checkSheetMeta = [
+            'judul' => (string) ($checkSheet->nama_checksheet ?: 'CHECK SHEET'),
+            'subjudul' => 'CHECK SHEET',
+            'no_dokumen' => (string) ($checkSheet->nomor_dokumen ?: '-'),
+            'tgl_terbit' => date('d-M-y'),
+            'tgl_revisi' => '-',
+            'revisi' => '-',
+            'halaman' => '1/1',
+            'info_bar' => $infoBar,
+        ];
+
+        $rows = [];
+
+        // Baris 1-5: kop dokumen formal, Baris 6: info bar
+        $rows[] = $this->makeRow([]);
+        $rows[] = $this->makeRow([]);
+        $rows[] = $this->makeRow([]);
+        $rows[] = $this->makeRow([]);
+        $rows[] = $this->makeRow([]);
+        $rows[] = $this->makeRow([$infoBar]);
 
         /*
         |--------------------------------------------------------------------------
@@ -1197,65 +1196,36 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
                     "A1:{$this->lastColumn}{$highestRow}"
                 )->getFont()->setName('Calibri');
 
-                $alignJudul = Alignment::HORIZONTAL_CENTER;
-                $judulAkhir = $this->lastColumn;
-
                 /*
-                | TITLE
+                | KOP DOKUMEN FORMAL (baris 1-5) + INFO BAR (baris 6)
                 */
 
-                $sheet->mergeCells("A1:{$judulAkhir}1");
-                $sheet->mergeCells("A2:{$judulAkhir}2");
+                FormalExcelTemplate::applyHeader($sheet, $this->lastColumnNumber, $this->checkSheetMeta, 1, false);
 
-                $sheet->getStyle("A1:{$judulAkhir}1")->applyFromArray([
+                $sheet->mergeCells("A6:{$this->lastColumn}6");
+                $sheet->getStyle("A6:{$this->lastColumn}6")->applyFromArray([
                     'font' => [
                         'bold' => true,
-                        'size' => $this->adaSubHeader ? 26 : 18,
+                        'size' => 10,
                         'color' => ['rgb' => '000000'],
                     ],
-
-                    'alignment' => [
-                        'horizontal' => $alignJudul,
-                        'vertical' => Alignment::VERTICAL_CENTER,
-                    ],
-                ]);
-
-                $sheet->getStyle("A2:{$judulAkhir}2")->applyFromArray([
-                    'font' => [
-                        'bold' => true,
-                        'size' => $this->adaSubHeader ? 15 : 11,
-                        'color' => ['rgb' => '000000'],
-                    ],
-
-                    'alignment' => [
-                        'horizontal' => $alignJudul,
-                        'vertical' => Alignment::VERTICAL_CENTER,
-                    ],
-                ]);
-
-                $sheet->getRowDimension(1)->setRowHeight($this->adaSubHeader ? 44 : 32);
-                $sheet->getRowDimension(2)->setRowHeight($this->adaSubHeader ? 28 : 22);
-
-                /*
-                | DETAIL DOKUMEN
-                */
-
-                $sheet->mergeCells("A3:{$judulAkhir}3");
-
-                $sheet->getStyle("A3:{$judulAkhir}3")->applyFromArray([
-                    'font' => [
-                        'bold' => true,
-                        'size' => $this->adaSubHeader ? 13 : 10,
-                        'color' => ['rgb' => '000000'],
+                    'fill' => [
+                        'fillType' => Fill::FILL_SOLID,
+                        'startColor' => ['rgb' => 'F2F2F2'],
                     ],
                     'alignment' => [
-                        'horizontal' => $alignJudul,
+                        'horizontal' => Alignment::HORIZONTAL_CENTER,
                         'vertical' => Alignment::VERTICAL_CENTER,
                         'wrapText' => true,
                     ],
+                    'borders' => [
+                        'allBorders' => [
+                            'borderStyle' => Border::BORDER_THIN,
+                            'color' => ['rgb' => '000000'],
+                        ],
+                    ],
                 ]);
-
-                $sheet->getRowDimension(3)->setRowHeight($this->adaSubHeader ? 30 : 28);
+                $sheet->getRowDimension(6)->setRowHeight(22);
 
                 /*
                 | SHIFT TITLE
@@ -2411,9 +2381,20 @@ class CheckSheetExport implements FromArray, WithEvents, WithTitle
 
                 $sheet->getSheetView()->setZoomScale(70);
 
+                $footerEnd = FormalExcelTemplate::applyFooter(
+                    $sheet,
+                    $highestRow + 1,
+                    Coordinate::columnIndexFromString($this->lastColumn),
+                    [
+                        'approved_name' => 'Manager',
+                        'checked_name' => 'Supervisor',
+                        'issued_name' => 'Foreman',
+                    ]
+                );
+
                 $sheet->getPageSetup()
                     ->setPrintArea(
-                        "A1:{$this->lastColumn}{$highestRow}"
+                        "A1:{$this->lastColumn}{$footerEnd}"
                     );
 
                 // $sheet->freezePane('E1');

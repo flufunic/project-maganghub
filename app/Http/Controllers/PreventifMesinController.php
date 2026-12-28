@@ -376,6 +376,7 @@ class PreventifMesinController extends Controller
             'terlewatSemua' => $dash['terlewatSemua'],
             'tanpaJadwal' => $dash['tanpaJadwal'],
             'abnormalitasTerbuka' => $dash['abnormalitasTerbuka'],
+            'downtime' => app(\App\Services\DashboardDowntimeService::class)->data(request()->integer('tahun_downtime') ?: null),
 
             'checkSheet' => app(\App\Http\Controllers\CheckSheetController::class)
                 ->dashboardData($request->integer('tahun_checksheet', now()->year)),

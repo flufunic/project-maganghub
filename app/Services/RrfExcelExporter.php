@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Rrf;
+use App\Services\Excel\FormalExcelTemplate;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -61,15 +62,15 @@ class RrfExcelExporter
             $s->getColumnDimension($kol)->setWidth(self::KOLOM_PX, 'px');
         }
 
-        // Palet warna
-        $navy  = '0A1A4D';
-        $biru  = '1E40AF';
-        $muda  = 'E0E7FF';
-        $fillLabel = 'F1F5F9';
-        $garis = 'CBD5E1';
-        $teks  = '0F172A';
-        $abu   = '64748B';
-        $hijau = '16A34A';
+        // Palet formal (hitam, abu-abu, putih)
+        $navy  = '000000';
+        $biru  = '000000';
+        $muda  = 'F2F2F2';
+        $fillLabel = 'F2F2F2';
+        $garis = '808080';
+        $teks  = '000000';
+        $abu   = '595959';
+        $hijau = '000000';
 
         $tengah = Alignment::HORIZONTAL_CENTER;
         $kanan  = Alignment::HORIZONTAL_RIGHT;
@@ -153,75 +154,68 @@ class RrfExcelExporter
 
         $spasi = fn (int $baris) => $s->getRowDimension($baris)->setRowHeight(8);
 
-        /* ---------- BANNER ---------- */
-        $s->getRowDimension(1)->setRowHeight(38);
-        $s->getRowDimension(2)->setRowHeight(20);
-
-        $set('A1:H1', 'REPAIR REQUEST FORM', [
-            'bold' => true, 'size' => 20, 'warna' => 'FFFFFF', 'fill' => $navy, 'border' => false, 'wrap' => false, 'indent' => 1,
-        ]);
-        $set('I1:L1', 'RRF No. ' . ($d['rrf_no'] ?? '-'), [
-            'bold' => true, 'size' => 13, 'warna' => 'FFFFFF', 'fill' => $navy, 'border' => false, 'h' => $kanan, 'indent' => 1,
-        ]);
-        $set('A2:H2', 'JI SEAT INDONESIA   |   Maintenance Division   |   Rev ' . $d['rev'], [
-            'size' => 9, 'warna' => 'C7D2FE', 'fill' => $biru, 'border' => false, 'indent' => 1,
-        ]);
-        $set('I2:L2', '✔ COMPLETED', [
-            'bold' => true, 'size' => 10, 'warna' => 'FFFFFF', 'fill' => $hijau, 'border' => false, 'h' => $tengah,
-        ]);
-        $spasi(3);
+        /* ---------- KOP DOKUMEN FORMAL (baris 1-5 + spasi baris 6) ---------- */
+        FormalExcelTemplate::applyHeader($s, 12, [
+            'judul' => 'REPAIR REQUEST FORM',
+            'subjudul' => 'PT. FUJI SEAT INDONESIA   |   Maintenance Division',
+            'no_dokumen' => $d['rrf_no'] ?? '-',
+            'tgl_terbit' => !empty($d['req_tanggal']) ? (string) $d['req_tanggal'] : date('d-M-y'),
+            'tgl_revisi' => '-',
+            'revisi' => (string) ($d['rev'] ?? '-'),
+            'halaman' => '1/1',
+        ], 1, true);
 
         /* ---------- INFORMASI PERMINTAAN ---------- */
-        $judul('A4:L4', 'INFORMASI PERMINTAAN', 4);
+        $judul('A7:L7', 'INFORMASI PERMINTAAN', 7);
 
-        $kv('A:C', 5, 'ID QMOS', $d['qmos_id']);
-        $kv('D:F', 5, 'LOKASI', $d['lokasi']);
-        $kv('G:I', 5, 'MESIN', $d['mesin_nama']);
-        $kv('J:L', 5, 'NO. MESIN', $d['mesin_no']);
+        $kv('A:C', 8, 'ID QMOS', $d['qmos_id']);
+        $kv('D:F', 8, 'LOKASI', $d['lokasi']);
+        $kv('G:I', 8, 'MESIN', $d['mesin_nama']);
+        $kv('J:L', 8, 'NO. MESIN', $d['mesin_no']);
 
-        $kv('A:C', 7, 'DIVISI PELAPOR', $d['divisi']);
-        $kv('D:F', 7, 'CLASS', $d['class']);
-        $kv('G:I', 7, 'JENIS PERMINTAAN',
+        $kv('A:C', 10, 'DIVISI PELAPOR', $d['divisi']);
+        $kv('D:F', 10, 'CLASS', $d['class']);
+        $kv('G:I', 10, 'JENIS PERMINTAAN',
             ($d['terencana'] ? '☑' : '☐') . ' Terencana    ' . ($d['troubleshooting'] ? '☑' : '☐') . ' Troubleshooting');
-        $kv('J:L', 7, 'PEMOHON', $d['requested_by']);
-        $spasi(9);
+        $kv('J:L', 10, 'PEMOHON', $d['requested_by']);
+        $spasi(12);
 
         /* ---------- JADWAL & DURASI ---------- */
-        $judul('A10:L10', 'JADWAL & DURASI', 10);
+        $judul('A13:L13', 'JADWAL & DURASI', 13);
 
-        $kv('A:C', 11, 'MULAI PERMINTAAN', trim($d['req_tanggal'] . ' ' . $d['req_jam']));
-        $kv('D:F', 11, 'SERV. SCHEDULE', trim($d['serv_tanggal'] . ' ' . $d['serv_jam']));
-        $kv('G:I', 11, 'DOWN TIME', $d['downtime']);
-        $kv('J:L', 11, 'STOP LINE', $d['downtime']);
+        $kv('A:C', 14, 'MULAI PERMINTAAN', trim($d['req_tanggal'] . ' ' . $d['req_jam']));
+        $kv('D:F', 14, 'SERV. SCHEDULE', trim($d['serv_tanggal'] . ' ' . $d['serv_jam']));
+        $kv('G:I', 14, 'DOWN TIME', $d['downtime']);
+        $kv('J:L', 14, 'STOP LINE', $d['downtime']);
 
-        $kv('A:D', 13, 'MAN (PIC MTC)', $d['pic']);
-        $kv('E:H', 13, 'SHIFT', $d['shift']);
-        $kv('I:L', 13, 'TIME REPAIR', $d['downtime']);
-        $spasi(15);
+        $kv('A:D', 16, 'MAN (PIC MTC)', $d['pic']);
+        $kv('E:H', 16, 'SHIFT', $d['shift']);
+        $kv('I:L', 16, 'TIME REPAIR', $d['downtime']);
+        $spasi(18);
 
         /* ---------- DETAIL PENANGANAN (kiri) + FOTO (kanan) ---------- */
-        $judul('A16:H16', 'DETAIL PENANGANAN', 16);
-        $judul('I16:L16', 'FOTO PERUBAHAN', 16);
+        $judul('A19:H19', 'DETAIL PENANGANAN', 19);
+        $judul('I19:L19', 'FOTO PERUBAHAN', 19);
 
-        $sub('A17:H17', '1. PROBLEM');
-        $set('A18:H21', $d['problem'], ['v' => $atas, 'size' => 10, 'indent' => 1]);
+        $sub('A20:H20', '1. PROBLEM');
+        $set('A21:H24', $d['problem'], ['v' => $atas, 'size' => 10, 'indent' => 1]);
 
-        $sub('A22:H22', '2. CAUSE (PENYEBAB)');
-        $set('A23:H26', $d['cause'], ['v' => $atas, 'size' => 10, 'indent' => 1]);
+        $sub('A25:H25', '2. CAUSE (PENYEBAB)');
+        $set('A26:H29', $d['cause'], ['v' => $atas, 'size' => 10, 'indent' => 1]);
 
-        $sub('A27:H27', '3. REQUEST ACTIVITY & COUNTER MEASURE');
-        $set('A28:H31', $d['counter_measure'], ['v' => $atas, 'size' => 10, 'indent' => 1]);
+        $sub('A30:H30', '3. REQUEST ACTIVITY & COUNTER MEASURE');
+        $set('A31:H34', $d['counter_measure'], ['v' => $atas, 'size' => 10, 'indent' => 1]);
 
-        $sub('A32:H32', '4. REMARK');
-        $set('A33:H35', $d['remark'], ['v' => $atas, 'size' => 10, 'indent' => 1]);
+        $sub('A35:H35', '4. REMARK');
+        $set('A36:H38', $d['remark'], ['v' => $atas, 'size' => 10, 'indent' => 1]);
 
         // Tabel part
         $hdr = [
-            ['A36:B36', 'PART NAME'],
-            ['C36:D36', 'MODEL / TYPE'],
-            ['E36:F36', 'MAKER'],
-            ['G36', 'QTY'],
-            ['H36', 'OTHER'],
+            ['A39:B39', 'PART NAME'],
+            ['C39:D39', 'MODEL / TYPE'],
+            ['E39:F39', 'MAKER'],
+            ['G39', 'QTY'],
+            ['H39', 'OTHER'],
         ];
 
         foreach ($hdr as [$rg, $t]) {
@@ -231,7 +225,7 @@ class RrfExcelExporter
         $jumlahPart = max(3, min(10, count($d['parts'])));
 
         for ($i = 0; $i < $jumlahPart; $i++) {
-            $b = 37 + $i;
+            $b = 40 + $i;
             $p = $d['parts'][$i] ?? null;
 
             $set("A{$b}:B{$b}", $p['part_name'] ?? '', ['indent' => 1, 'size' => 10]);
@@ -241,23 +235,23 @@ class RrfExcelExporter
             $set("H{$b}", $p['other'] ?? '', ['indent' => 1, 'size' => 10]);
         }
 
-        $e = 36 + $jumlahPart; // baris terakhir bagian kiri
+        $e = 39 + $jumlahPart; // baris terakhir bagian kiri
 
-        /* ---------- area foto: kolom I:L, baris 17..$e ---------- */
-        for ($b = 17; $b <= $e; $b++) {
+        /* ---------- area foto: kolom I:L, baris 20..$e ---------- */
+        for ($b = 20; $b <= $e; $b++) {
             $s->getRowDimension($b)->setRowHeight(self::BARIS_PT);
         }
 
-        $areaTotal   = ($e - 17 + 1) - 2;
+        $areaTotal   = ($e - 20 + 1) - 2;
         $barisBefore = intdiv($areaTotal, 2);
         $barisAfter  = $areaTotal - $barisBefore;
 
-        $awalBefore  = 18;
+        $awalBefore  = 21;
         $akhirBefore = $awalBefore + $barisBefore - 1;
         $labelAfter  = $akhirBefore + 1;
         $awalAfter   = $labelAfter + 1;
 
-        $sub('I17:L17', 'BEFORE');
+        $sub('I20:L20', 'BEFORE');
         $set("I{$awalBefore}:L{$akhirBefore}", '');
         $sub("I{$labelAfter}:L{$labelAfter}", 'AFTER');
         $set("I{$awalAfter}:L{$e}", '');
@@ -326,10 +320,10 @@ class RrfExcelExporter
         }
 
         /* ---------- footer ---------- */
-        $f = $kr + 1;
-        $s->getRowDimension($f)->setRowHeight(16);
-        $set("A{$f}:L{$f}", 'Diekspor ' . now()->format('d/m/Y'), [
-            'size' => 7, 'warna' => $abu, 'h' => $kanan, 'border' => false,
+        $footerEnd = FormalExcelTemplate::applyFooter($s, $kr + 1, 12, [
+            'approved_name' => 'Manager',
+            'checked_name' => 'Supervisor',
+            'issued_name' => 'Foreman',
         ]);
 
         /* ---------- pengaturan cetak ---------- */
@@ -339,7 +333,7 @@ class RrfExcelExporter
             ->setFitToPage(true)
             ->setFitToWidth(1)
             ->setFitToHeight(1)
-            ->setPrintArea("A1:L{$f}")
+            ->setPrintArea("A1:L{$footerEnd}")
             ->setHorizontalCentered(true);
 
         $s->getPageMargins()->setTop(0.3)->setBottom(0.3)->setLeft(0.3)->setRight(0.3);

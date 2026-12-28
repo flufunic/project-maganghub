@@ -15,6 +15,7 @@ use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use App\Services\Excel\FormalExcelTemplate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -265,19 +266,20 @@ class MachineController extends Controller
         $sheet->setCellValue("{$c1}{$v}", $value);
 
         $sheet->getStyle("{$c1}{$row}:{$c2}{$row}")->applyFromArray([
-            'font'      => ['size' => 9, 'bold' => true, 'color' => ['rgb' => '64748B']],
-            'fill'      => $this->xlFill('F1F5F9'),
+            'font'      => ['size' => 9, 'bold' => true, 'color' => ['rgb' => '000000']],
+            'fill'      => $this->xlFill('F2F2F2'),
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
-            'borders'   => ['top' => ['borderStyle' => Border::BORDER_THICK, 'color' => ['rgb' => $accent]]],
+            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '000000']]],
         ]);
         $sheet->getStyle("{$c1}{$v}:{$c2}{$v}")->applyFromArray([
-            'font'      => ['size' => $valueSize, 'bold' => true, 'color' => ['rgb' => $accent]],
-            'fill'      => $this->xlFill('F1F5F9'),
+            'font'      => ['size' => $valueSize, 'bold' => true, 'color' => ['rgb' => '000000']],
+            'fill'      => $this->xlFill('FFFFFF'),
             'alignment' => [
                 'horizontal' => Alignment::HORIZONTAL_CENTER,
                 'vertical'   => Alignment::VERTICAL_CENTER,
                 'wrapText'   => true,
             ],
+            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '000000']]],
         ]);
         $sheet->getRowDimension($row)->setRowHeight(18);
         $sheet->getRowDimension($v)->setRowHeight(34);
@@ -318,34 +320,44 @@ class MachineController extends Controller
             ->map(fn ($v, $k) => ucwords(str_replace('_', ' ', $k)) . ': ' . $v)
             ->implode('  |  ');
 
-        $this->xlBanner($s, 'DAFTAR INVENTARIS MESIN', 'Sumber data: QMOS  ·  Diexport ' . now()->translatedFormat('d F Y'), $last);
+        $rCard = FormalExcelTemplate::applyHeader($s, count($heads), [
+            'judul' => 'DAFTAR INVENTARIS MESIN',
+            'subjudul' => 'Sumber data: QMOS  ·  Diexport ' . now()->translatedFormat('d F Y'),
+            'no_dokumen' => 'FJI-MTC-INV-001',
+            'tgl_terbit' => date('d-M-y'),
+            'tgl_revisi' => '-',
+            'revisi' => '-',
+            'halaman' => '1/1',
+        ], 1, true);
 
         $jenis    = $units->pluck('type.no_asset')->filter()->unique()->count();
         $kategori = $units->pluck('type.category.nama')->filter()->unique()->count();
 
-        /* kartu ringkasan (baris 4-5) */
-        $this->xlCard($s, 'A4', 'B4', 'TOTAL UNIT', $units->count(), '1D4ED8');
-        $this->xlCard($s, 'C4', 'C4', 'NO. ASET', $jenis, '6D28D9');
-        $this->xlCard($s, 'D4', 'G4', 'KATEGORI', $kategori, '059669');
-        $this->xlCard($s, 'H4', 'K4', 'FILTER', $filters ?: 'Semua data', '475569', 9);
-        $s->getRowDimension(6)->setRowHeight(10);
+        /* kartu ringkasan (baris 7-8) */
+        $this->xlCard($s, "A{$rCard}", "B{$rCard}", 'TOTAL UNIT', $units->count(), '1D4ED8');
+        $this->xlCard($s, "C{$rCard}", "C{$rCard}", 'NO. ASET', $jenis, '6D28D9');
+        $this->xlCard($s, "D{$rCard}", "G{$rCard}", 'KATEGORI', $kategori, '059669');
+        $this->xlCard($s, "H{$rCard}", "K{$rCard}", 'FILTER', $filters ?: 'Semua data', '475569', 9);
+        $rGap = $rCard + 2;
+        $s->getRowDimension($rGap)->setRowHeight(10);
 
-        /* header kolom (baris 8) */
-        $s->fromArray($heads, null, 'A8');
-        $s->getStyle("A8:{$last}8")->applyFromArray([
-            'font'      => ['bold' => true, 'size' => 10, 'color' => ['rgb' => 'FFFFFF']],
-            'fill'      => $this->xlFill('1E3A8A'),
+        /* header kolom (baris 10) */
+        $rHdr = $rGap + 1;
+        $s->fromArray($heads, null, "A{$rHdr}");
+        $s->getStyle("A{$rHdr}:{$last}{$rHdr}")->applyFromArray([
+            'font'      => ['bold' => true, 'size' => 10, 'color' => ['rgb' => '000000']],
+            'fill'      => $this->xlFill('F2F2F2'),
             'alignment' => [
                 'horizontal' => Alignment::HORIZONTAL_CENTER,
                 'vertical'   => Alignment::VERTICAL_CENTER,
                 'wrapText'   => true,
             ],
-            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'FFFFFF']]],
+            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '000000']]],
         ]);
-        $s->getRowDimension(8)->setRowHeight(28);
+        $s->getRowDimension($rHdr)->setRowHeight(28);
 
         /* isi data */
-        $first = 9;
+        $first = $rHdr + 1;
         $r     = $first;
 
         if ($units->isEmpty()) {
@@ -399,21 +411,23 @@ class MachineController extends Controller
         $s->setCellValue("D{$tot}", $units->count() . ' unit  ·  ' . $jenis . ' no. aset');
         $s->mergeCells("D{$tot}:{$last}{$tot}");
         $s->getStyle("A{$tot}:{$last}{$tot}")->applyFromArray([
-            'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-            'fill'      => $this->xlFill('0B1A4D'),
+            'font'      => ['bold' => true, 'color' => ['rgb' => '000000']],
+            'fill'      => $this->xlFill('F2F2F2'),
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
+            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '000000']]],
         ]);
         $s->getStyle("D{$tot}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setIndent(1);
         $s->getRowDimension($tot)->setRowHeight(26);
 
         /* gaya isi tabel */
         $s->getStyle("A{$first}:{$last}{$end}")->applyFromArray([
-            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'E2E8F0']]],
+            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '000000']]],
             'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
         ]);
-        $s->getStyle("A{$first}:A{$end}")->getFont()->setBold(true)->getColor()->setRGB('94A3B8');
-        $s->getStyle("B{$first}:B{$end}")->getFont()->setName('Consolas')->setSize(9)->setBold(true)->getColor()->setRGB('1D4ED8');
-        $s->getStyle("C{$first}:C{$end}")->getFont()->setBold(true)->getColor()->setRGB('0F172A');
+        $s->getStyle("A{$first}:A{$end}")->getFont()->setBold(true)->getColor()->setRGB('000000');
+        $s->getStyle("B{$first}:B{$end}")->getFont()->setName('Calibri')->setSize(10)->setBold(true)->getColor()->setRGB('000000');
+        $s->getStyle("C{$first}:C{$end}")->getFont()->setBold(true)->getColor()->setRGB('000000');
+        FormalExcelTemplate::applyBoxBorder($s, $rHdr, $tot, 1, count($heads));
 
         foreach (['A', 'D', 'E', 'F', 'G', 'I', 'J', 'K'] as $col) {
             $s->getStyle("{$col}{$first}:{$col}{$end}")->getAlignment()
@@ -424,12 +438,19 @@ class MachineController extends Controller
                 ->setHorizontal(Alignment::HORIZONTAL_LEFT)->setIndent(1);
         }
 
-        $s->freezePane('C9');
+        $s->freezePane('C' . $first);
         if ($units->isNotEmpty()) {
-            $s->setAutoFilter("A8:{$last}{$end}");
+            $s->setAutoFilter("A{$rHdr}:{$last}{$end}");
         }
 
-        $this->xlPrint($s, 7, 8, 'Daftar Inventaris Mesin');
+        $footerEnd = FormalExcelTemplate::applyFooter($s, $tot + 1, count($heads), [
+            'approved_name' => 'Manager',
+            'checked_name' => 'Supervisor',
+            'issued_name' => 'Foreman',
+        ]);
+
+        $this->xlPrint($s, $rHdr, $rHdr, 'Daftar Inventaris Mesin');
+        $s->getPageSetup()->setPrintArea("A1:{$last}{$footerEnd}");
     }
 
     /* ---------------------------------------------------------------

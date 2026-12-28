@@ -2,10 +2,12 @@
 
 namespace App\Exports;
 
+use App\Services\Excel\FormalExcelTemplate;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Events\AfterSheet;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 
@@ -72,229 +74,124 @@ class PreventifMesinExport implements FromArray, WithColumnWidths, WithEvents
     {
         return [
             AfterSheet::class => function (AfterSheet $event) {
-
                 $sheet = $event->sheet->getDelegate();
+                $sheet->setShowGridlines(false);
 
                 $highestRow = $sheet->getHighestRow();
                 $highestColumn = $sheet->getHighestColumn();
+                $lastColIndex = Coordinate::columnIndexFromString($highestColumn);
 
-                // ==========================================
-                // JUDUL
-                // ==========================================
+                $judul = trim((string) ($sheet->getCell('A1')->getValue() ?: 'LIST PREVENTIF MESIN'));
+                $sheet->setCellValue('A1', '');
 
-                $sheet->mergeCells(
-                    "A1:{$highestColumn}1"
-                );
+                // Cari baris header tabel ('Divisi' di kolom A)
+                $headerRow = 2;
+                for ($r = 1; $r <= min(10, $highestRow); $r++) {
+                    if (trim((string) $sheet->getCell("A{$r}")->getValue()) === 'Divisi') {
+                        $headerRow = $r;
+                        break;
+                    }
+                }
 
-                $sheet->getStyle(
-                    "A1:{$highestColumn}1"
-                )->applyFromArray([
-                    'font' => [
-                        'bold' => true,
-                        'size' => 14,
-                    ],
+                // Geser agar header tabel berada di baris 7 (setelah kop 1..5 + spasi 6)
+                if ($headerRow < 7) {
+                    $shift = 7 - $headerRow;
+                    $sheet->insertNewRowBefore($headerRow, $shift);
+                    $headerRow = 7;
+                    $highestRow += $shift;
+                }
+
+                FormalExcelTemplate::applyHeader($sheet, $lastColIndex, [
+                    'judul' => $judul,
+                    'no_dokumen' => 'FJI-MTC-PRV-001',
+                    'tgl_terbit' => date('d-M-y'),
+                    'tgl_revisi' => '-',
+                    'revisi' => '-',
+                    'halaman' => '1/1',
+                ], 1, true);
+
+                $dataStart = $headerRow + 1;
+
+                // Header tabel
+                $sheet->getStyle("A{$headerRow}:{$highestColumn}{$headerRow}")->applyFromArray([
+                    'font' => ['name' => 'Calibri', 'size' => 10, 'bold' => true],
+                    'fill' => ['fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F2F2F2']],
                     'alignment' => [
-                        'horizontal' =>
-                            Alignment::HORIZONTAL_CENTER,
-                        'vertical' =>
-                            Alignment::VERTICAL_CENTER,
+                        'horizontal' => Alignment::HORIZONTAL_CENTER,
+                        'vertical' => Alignment::VERTICAL_CENTER,
+                        'wrapText' => true,
                     ],
                 ]);
+                $sheet->getRowDimension($headerRow)->setRowHeight(28);
 
-                // ==========================================
-                // HEADER
-                // ==========================================
+                // Alignment & tinggi baris data
+                if ($highestRow >= $dataStart) {
+                    $sheet->getStyle("A{$dataStart}:{$highestColumn}{$highestRow}")->applyFromArray([
+                        'font' => ['name' => 'Calibri', 'size' => 9],
+                        'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
+                    ]);
+                    $sheet->getStyle("A{$dataStart}:B{$highestRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                    $sheet->getStyle("D{$dataStart}:{$highestColumn}{$highestRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                    $sheet->getStyle("C{$dataStart}:C{$highestRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setWrapText(true);
+                }
 
-                $sheet->getStyle(
-                    "A2:{$highestColumn}2"
-                )->applyFromArray([
-                    'font' => [
-                        'bold' => true,
-                    ],
-                    'alignment' => [
-                        'horizontal' =>
-                            Alignment::HORIZONTAL_CENTER,
-                        'vertical' =>
-                            Alignment::VERTICAL_CENTER,
-                    ],
-                    'borders' => [
-                        'allBorders' => [
-                            'borderStyle' =>
-                                Border::BORDER_THIN,
-                        ],
-                    ],
-                ]);
+                // Merge Divisi yang sama (kecuali baris TOTAL)
+                $dataEnd = $highestRow;
+                if (strtoupper(trim((string) $sheet->getCell("A{$highestRow}")->getValue())) === 'TOTAL') {
+                    $sheet->getStyle("A{$highestRow}:{$highestColumn}{$highestRow}")->applyFromArray([
+                        'font' => ['name' => 'Calibri', 'size' => 10, 'bold' => true],
+                        'fill' => ['fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F2F2F2']],
+                    ]);
+                    $dataEnd = $highestRow - 1;
+                }
 
-                // ==========================================
-                // BORDER SEMUA DATA
-                // ==========================================
-
-                $sheet->getStyle(
-                    "A2:{$highestColumn}{$highestRow}"
-                )
-                    ->getBorders()
-                    ->getAllBorders()
-                    ->setBorderStyle(
-                        Border::BORDER_THIN
-                    );
-
-                // ==========================================
-                // ALIGNMENT
-                // ==========================================
-
-                $sheet->getStyle(
-                    "A3:B{$highestRow}"
-                )
-                    ->getAlignment()
-                    ->setHorizontal(
-                        Alignment::HORIZONTAL_CENTER
-                    );
-
-                $sheet->getStyle(
-                    "D3:{$highestColumn}{$highestRow}"
-                )
-                    ->getAlignment()
-                    ->setHorizontal(
-                        Alignment::HORIZONTAL_CENTER
-                    );
-
-                $sheet->getStyle(
-                    "A2:{$highestColumn}{$highestRow}"
-                )
-                    ->getAlignment()
-                    ->setVertical(
-                        Alignment::VERTICAL_CENTER
-                    );
-
-                // ==========================================
-                // TINGGI BARIS
-                // ==========================================
-
-                $sheet->getRowDimension(1)
-                    ->setRowHeight(25);
-
-                $sheet->getRowDimension(2)
-                    ->setRowHeight(30);
-
-                // ==========================================
-                // MERGE DIVISI YANG SAMA
-                // ==========================================
-
-                $startRow = 3;
-
-                while ($startRow <= $highestRow) {
-
-                    $divisi = $sheet
-                        ->getCell("A{$startRow}")
-                        ->getValue();
-
-                    if (
-                        $divisi === null
-                        || $divisi === ''
-                    ) {
+                $startRow = $dataStart;
+                while ($startRow <= $dataEnd) {
+                    $divisi = $sheet->getCell("A{$startRow}")->getValue();
+                    if ($divisi === null || $divisi === '') {
                         $startRow++;
                         continue;
                     }
-
                     $endRow = $startRow + 1;
-
-                    while (
-                        $endRow <= $highestRow
-                    ) {
-                        $nextDivisi = $sheet
-                            ->getCell("A{$endRow}")
-                            ->getValue();
-
-                        /*
-                        |--------------------------------------------------------------------------
-                        | Karena setiap item punya 2 baris:
-                        | PLAN
-                        | ACT
-                        |
-                        | maka ACT selalu kosong di kolom Divisi.
-                        |--------------------------------------------------------------------------
-                        */
-
-                        if (
-                            $nextDivisi !== null
-                            && $nextDivisi !== ''
-                            && $nextDivisi !== $divisi
-                        ) {
+                    while ($endRow <= $dataEnd) {
+                        $nextDivisi = $sheet->getCell("A{$endRow}")->getValue();
+                        if ($nextDivisi !== null && $nextDivisi !== '' && $nextDivisi !== $divisi) {
                             break;
                         }
-
                         $endRow++;
                     }
-
                     $mergeEnd = $endRow - 1;
-
                     if ($mergeEnd > $startRow) {
-
-                        $sheet->mergeCells(
-                            "A{$startRow}:A{$mergeEnd}"
-                        );
-
-                        $sheet->getStyle(
-                            "A{$startRow}:A{$mergeEnd}"
-                        )
-                            ->getAlignment()
-                            ->setHorizontal(
-                                Alignment::HORIZONTAL_CENTER
-                            );
-
-                        $sheet->getStyle(
-                            "A{$startRow}:A{$mergeEnd}"
-                        )
-                            ->getAlignment()
-                            ->setVertical(
-                                Alignment::VERTICAL_CENTER
-                            );
+                        $sheet->mergeCells("A{$startRow}:A{$mergeEnd}");
+                        $sheet->getStyle("A{$startRow}:A{$mergeEnd}")->getAlignment()
+                            ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                            ->setVertical(Alignment::VERTICAL_CENTER);
                     }
-
                     $startRow = $endRow;
                 }
 
-                // ==========================================
-                // MERGE KOLOM INFORMASI PLAN + ACT
-                // ==========================================
-
-                $startDataRow = 3;
-
-                $columnsToMerge = [
-                    'B', // No
-                    'C', // Item Preventif
-                    'D', // Periode
-                    'E', // Durasi
-                    'F', // Total Durasi
-                    'G', // DOT
-                    'H', // HOT
-                ];
-
-                while ($startDataRow <= $highestRow) {
-
-                    $actRow = $startDataRow + 1;
-
-                    if ($actRow > $highestRow) {
-                        break;
-                    }
-
+                // Merge kolom informasi PLAN + ACT
+                $columnsToMerge = ['B', 'C', 'D', 'E', 'F', 'G', 'H'];
+                $rowPtr = $dataStart;
+                while ($rowPtr + 1 <= $dataEnd) {
+                    $actRow = $rowPtr + 1;
                     foreach ($columnsToMerge as $column) {
-
-                        $sheet->mergeCells(
-                            "{$column}{$startDataRow}:{$column}{$actRow}"
-                        );
-
-                        $sheet->getStyle(
-                            "{$column}{$startDataRow}:{$column}{$actRow}"
-                        )
-                            ->getAlignment()
-                            ->setVertical(
-                                Alignment::VERTICAL_CENTER
-                            );
+                        $sheet->mergeCells("{$column}{$rowPtr}:{$column}{$actRow}");
+                        $sheet->getStyle("{$column}{$rowPtr}:{$column}{$actRow}")
+                            ->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
                     }
-
-                    $startDataRow += 2;
+                    $rowPtr += 2;
                 }
+
+                FormalExcelTemplate::applyBoxBorder($sheet, $headerRow, $highestRow, 1, $lastColIndex, Border::BORDER_MEDIUM, Border::BORDER_THIN);
+
+                $footerEnd = FormalExcelTemplate::applyFooter($sheet, $highestRow + 1, $lastColIndex, [
+                    'approved_name' => 'Manager',
+                    'checked_name' => 'Supervisor',
+                    'issued_name' => 'Foreman',
+                ]);
+
+                FormalExcelTemplate::applyPrintSetup($sheet, $footerEnd, $lastColIndex, true, 0);
             },
         ];
     }

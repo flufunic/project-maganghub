@@ -1,626 +1,211 @@
-
-import React, { useEffect, useRef, useState } from 'react';
-import { Head, Link, router, usePage } from '@inertiajs/react';
-import {
-    Html5Qrcode,
-    Html5QrcodeSupportedFormats,
-} from 'html5-qrcode';
+import React, { useState } from 'react';
+import { Head, router, usePage } from '@inertiajs/react';
 import Sidebar from '@/Components/Sidebar';
 import HamburgerBadge from '@/Components/HamburgerBadge';
+import ScanModal from './ScanModal';
 
-const READER_ID = 'barcode-reader';
-
-// QR berisi URL /s/KODE atau langsung KODE
-const extractKode = (text) => {
-    const value = String(text).trim();
-    const match = value.match(/\/s\/([^/?#\s]+)/);
-
-    return match ? decodeURIComponent(match[1]) : value;
+const statusHariIni = (s) => {
+    if (!s.item_harian) return 'lain';
+    if (s.hari_ini >= s.item_harian) return 'sudah';
+    return s.hari_ini > 0 ? 'sebagian' : 'belum';
 };
 
-/* ------------------------------------------------------------------
-| ICON
------------------------------------------------------------------- */
-function Icon({ type, className = 'h-5 w-5' }) {
-    const paths = {
-        menu: 'M4 6h16M4 12h16M4 18h16',
-        scan: 'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3',
-        camera: 'M14 5l1.5 2H19a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V9a2 2 0 012-2h3.5L10 5h4z M12 16a3 3 0 100-6 3 3 0 000 6z',
-        keyboard: 'M3 7h18v10H3z M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 13h.01M10 13h.01M13 13h.01M16 13h.01M9 15h6',
-        file: 'M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z M14 3v5h5',
-        arrow: 'M7 17L17 7M7 7h10v10',
-        check: 'M5 12.5l4.5 4.5L19 7.5',
-        alert: 'M12 9v4M12 17h.01M10.3 4.5L2.8 17a2 2 0 001.7 3h15a2 2 0 001.7-3L13.7 4.5a2 2 0 00-3.4 0z',
-        close: 'M6 6l12 12M18 6L6 18',
-    };
+const BADGE = {
+    belum: ['Belum dicek', 'bg-red-50 text-red-600'],
+    sebagian: ['Sebagian', 'bg-amber-50 text-amber-700'],
+    sudah: ['Sudah dicek', 'bg-emerald-50 text-emerald-700'],
+    lain: ['Tanpa item harian', 'bg-slate-100 text-slate-500'],
+};
 
+// bulan yang sudah lewat dinilai dari persen sebulan, bukan dari hari ini
+const statusBulan = (s) => {
+    if (s.persen === null) return 'lain';
+    if (s.persen >= 100) return 'sudah';
+    return s.persen > 0 ? 'sebagian' : 'belum';
+};
+
+const BADGE_BULAN = { belum: 'Belum diisi', sebagian: 'Belum lengkap', sudah: 'Lengkap', lain: 'Belum ada hitungan' };
+
+// warna kotak bulan: makin tinggi persennya makin hijau
+const warna = (p) => {
+    if (p === null) return 'bg-slate-50 text-slate-400';
+    if (p >= 80) return 'bg-emerald-100 text-emerald-800';
+    if (p >= 40) return 'bg-amber-100 text-amber-800';
+    return 'bg-red-50 text-red-700';
+};
+
+// penanda abnormality: merah = masih ada yang belum selesai, abu = sudah selesai semua
+function Tanda({ data, pendek }) {
+    if (!data) return null;
+    const ket = `${data.total} abnormality, ${data.open} belum selesai`;
     return (
-        <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className={className}
-            aria-hidden="true"
-        >
-            <path d={paths[type]} />
-        </svg>
+        <span title={ket} aria-label={ket}
+            className={`block text-[10px] font-semibold ${data.open ? 'text-rose-600' : 'text-slate-500'}`}>
+            {data.total} {pendek ? 'abn.' : 'abnormality'}
+        </span>
     );
 }
 
-export default function Scan({ notifikasi = [] }) {
+const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+const URUTAN = { belum: 0, sebagian: 1, sudah: 2, lain: 3 };
+
+// data: [label, nilai, keterangan, warna]
+const GAYA = {
+    biru: 'border-blue-500 bg-blue-50/60 text-blue-700',
+    hijau: 'border-emerald-500 bg-emerald-50/60 text-emerald-700',
+    kuning: 'border-amber-500 bg-amber-50/60 text-amber-700',
+    ungu: 'border-violet-500 bg-violet-50/60 text-violet-700',
+    merah: 'border-rose-500 bg-rose-50/60 text-rose-700',
+};
+
+function Angka({ data }) {
+    return (
+        <div className={`grid grid-cols-2 gap-3 ${data.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+            {data.map(([label, nilai, ket, gaya]) => (
+                <div key={label} className={`rounded-xl border-t-4 p-3 shadow-sm ${GAYA[gaya]}`}>
+                    <p className="text-xs font-semibold text-slate-600">{label}</p>
+                    <p className="mt-1 text-3xl font-bold">{nilai}</p>
+                    <p className="mt-1 text-[11px] text-slate-500">{ket}</p>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+export default function Scan({ ringkasan = [], tahunan, bulan, tahun }) {
     const { errors } = usePage().props;
-
     const [showSidebar, setShowSidebar] = useState(false);
-    const [cameraError, setCameraError] = useState('');
-    const [scanError, setScanError] = useState('');
-    const [manualKode, setManualKode] = useState('');
-    const [processing, setProcessing] = useState(false);
-    const [cameraReady, setCameraReady] = useState(false);
+    const [scan, setScan] = useState(false);
+    const [cari, setCari] = useState('');
+    const [filter, setFilter] = useState('semua');
 
-    const lockRef = useRef(false);
-    const scannerRef = useRef(null);
-    const unlockTimerRef = useRef(null);
+    const now = new Date();
+    const bulanIni = bulan === now.getMonth() + 1 && tahun === now.getFullYear();
+    const status = bulanIni ? statusHariIni : statusBulan;
+    const wajib = ringkasan.filter((s) => status(s) !== 'lain');
+    const hitung = (st) => ringkasan.filter((s) => status(s) === st).length;
+    const daftarTahun = Array.from({ length: now.getFullYear() - 2024 }, (_, i) => 2025 + i);
+    const ganti = (b, t) =>
+        router.get('/check-sheets', { bulan: b, tahun: t }, { preserveState: true, preserveScroll: true });
+    const persen = ringkasan.filter((s) => s.persen !== null);
+    const rata = persen.length
+        ? `${Math.floor(persen.reduce((a, s) => a + s.persen, 0) / persen.length)}%`
+        : '-';
+    const abnormal = ringkasan.reduce((a, s) => a + s.abnormal, 0);
 
-    /* ------------------------------------------------------------------
-    | SUBMIT KODE
-    ------------------------------------------------------------------ */
-    const submitKode = (kode) => {
-        const normalizedKode = String(kode || '').trim().toUpperCase();
-
-        if (lockRef.current || !normalizedKode) return;
-
-        lockRef.current = true;
-        setProcessing(true);
-        setScanError('');
-
-        router.post(
-            '/check-sheets/scan',
-            { kode: normalizedKode },
-            {
-                preserveScroll: true,
-
-                onError: (errs) => {
-                    setScanError(errs.kode || 'Barcode tidak valid.');
-                },
-
-                onFinish: () => {
-                    setProcessing(false);
-
-                    unlockTimerRef.current = setTimeout(() => {
-                        lockRef.current = false;
-                    }, 1500);
-                },
-            }
-        );
+    const tandaBulan = (i) => {
+        const isi = Object.values(tahunan.tanda).map((t) => t[i]).filter(Boolean);
+        if (!isi.length) return null;
+        return isi.reduce((a, t) => ({ total: a.total + t.total, open: a.open + t.open }), { total: 0, open: 0 });
     };
 
-    /* ------------------------------------------------------------------
-    | CAMERA SCANNER
-    ------------------------------------------------------------------ */
-    useEffect(() => {
-        let cancelled = false;
-        let started = false;
+    // indeks bulan dengan persen paling tinggi (-1 kalau belum ada data)
+    const terbaik = tahunan.per_bulan.reduce(
+        (best, p, i) => (p !== null && (best < 0 || p > tahunan.per_bulan[best]) ? i : best), -1);
 
-        const scanner = new Html5Qrcode(READER_ID, {
-            verbose: false,
-            formatsToSupport: [
-                Html5QrcodeSupportedFormats.QR_CODE,
-                Html5QrcodeSupportedFormats.CODE_128,
-            ],
-        });
-
-        scannerRef.current = scanner;
-
-        const stopScanner = async () => {
-            try {
-                if (started || scanner.isScanning) {
-                    await scanner.stop();
-                }
-
-                scanner.clear();
-            } catch (error) {
-                // Abaikan error ketika scanner sudah berhenti.
-            }
-        };
-
-        const startScanner = async () => {
-            try {
-                const cameras = await Html5Qrcode.getCameras();
-
-                const cam =
-                    cameras.find((c) => /back|rear|environment/i.test(c.label)) ||
-                    cameras[0];
-
-                await scanner.start(
-                    cam ? cam.id : { facingMode: 'environment' },
-                    {
-                        fps: 15,
-                        aspectRatio: 1.777,
-                        qrbox: (w, h) => ({
-                            width: Math.floor(w * 0.85),
-                            height: Math.floor(h * 0.7),
-                        }),
-                        videoConstraints: {
-                            width: { ideal: 1280 },
-                            height: { ideal: 720 },
-                        },
-                    },
-                    (decodedText) => {
-                        if (!lockRef.current) {
-                            submitKode(extractKode(decodedText));
-                        }
-                    },
-                    () => {}
-                );
-
-                started = true;
-
-                if (cancelled) {
-                    await stopScanner();
-                    return;
-                }
-
-                setCameraReady(true);
-                setCameraError('');
-            } catch (error) {
-                // blok catch yang lama tetap dipakai
-            }
-        };
-
-        startScanner();
-
-        return () => {
-            cancelled = true;
-            setCameraReady(false);
-            stopScanner();
-
-            if (unlockTimerRef.current) {
-                clearTimeout(unlockTimerRef.current);
-            }
-        };
-        // Scanner hanya diinisialisasi sekali saat halaman dibuka.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    const list = ringkasan
+        .filter((s) => filter === 'semua' || status(s) === filter)
+        .filter((s) => `${s.nama} ${s.line} ${s.divisi}`.toLowerCase().includes(cari.toLowerCase()))
+        .sort((a, b) => URUTAN[status(a)] - URUTAN[status(b)]);
 
     return (
         <>
-            <Head title="Scan Barcode Check Sheet" />
+            <Head title="Check Sheet Prediktif" />
+            <Sidebar open={showSidebar} onClose={() => setShowSidebar(false)} />
 
-            <Sidebar
-                open={showSidebar}
-                onClose={() => setShowSidebar(false)}
-            />
-
-            <style>{`
-                @keyframes scanRise {
-                    from {
-                        opacity: 0;
-                        transform: translateY(12px);
-                    }
-                    to {
-                        opacity: 1;
-                        transform: translateY(0);
-                    }
-                }
-
-                @keyframes scanFloat {
-                    0%, 100% {
-                        transform: translate3d(0, 0, 0);
-                    }
-                    50% {
-                        transform: translate3d(24px, -20px, 0);
-                    }
-                }
-
-                @keyframes scanLine {
-                    0%, 100% {
-                        transform: translateY(-65px);
-                        opacity: .3;
-                    }
-                    50% {
-                        transform: translateY(65px);
-                        opacity: 1;
-                    }
-                }
-
-                @keyframes scanPulse {
-                    0%, 100% {
-                        opacity: .5;
-                        transform: scale(1);
-                    }
-                    50% {
-                        opacity: 1;
-                        transform: scale(1.04);
-                    }
-                }
-
-                .scan-rise {
-                    animation: scanRise .55s cubic-bezier(.22,1,.36,1) both;
-                }
-
-                .scan-float {
-                    animation: scanFloat 15s ease-in-out infinite;
-                }
-
-                .scan-line {
-                    animation: scanLine 2.5s ease-in-out infinite;
-                }
-
-                .scan-pulse {
-                    animation: scanPulse 2s ease-in-out infinite;
-                }
-
-                #barcode-reader {
-                    width: 100% !important;
-                    height: 210px !important;
-                    min-height: 210px !important;
-                    border: 0 !important;
-                    overflow: hidden !important;
-                    background: #020617 !important;
-                }
-
-                #barcode-reader img {
-                    display: none !important;
-                }
-
-                #barcode-reader__dashboard {
-                    padding: 6px !important;
-                    background: #0f172a !important;
-                    color: white !important;
-                }
-
-                #barcode-reader__dashboard button,
-                #barcode-reader__dashboard select {
-                    border-radius: 7px !important;
-                    padding: 4px 7px !important;
-                    font-size: 10px !important;
-                }
-
-                #barcode-reader__status_span {
-                    color: #cbd5e1 !important;
-                    font-size: 10px !important;
-                }
-
-                @media (max-height: 700px) {
-                    #barcode-reader,
-                    #barcode-reader__scan_region {
-                        height: 185px !important;
-                        min-height: 185px !important;
-                    }
-
-                    #barcode-reader video {
-                        width: 100% !important;
-                        height: auto !important;
-                        border-radius: 0 !important;
-                    }
-                }
-
-                @media (max-height: 600px) {
-                    #barcode-reader,
-                    #barcode-reader__scan_region {
-                        height: 155px !important;
-                        min-height: 155px !important;
-                    }
-
-                    #barcode-reader video {
-                        width: 100% !important;
-                        height: auto !important;
-                        border-radius: 0 !important;
-                    }
-                }
-
-                @media (prefers-reduced-motion: reduce) {
-                    .scan-rise,
-                    .scan-float,
-                    .scan-line,
-                    .scan-pulse {
-                        animation: none !important;
-                    }
-                }
-            `}</style>
-
-            <div className="relative flex h-dvh flex-col overflow-hidden bg-slate-50 text-slate-800">
-
-                {/* BACKGROUND */}
-                <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-                    <div className="absolute inset-0 bg-slate-50" />
-
-                    <div className="scan-float absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full bg-blue-300/25 blur-[110px]" />
-
-                    <div className="scan-float absolute -right-28 top-[15%] h-[440px] w-[440px] rounded-full bg-indigo-300/20 blur-[120px]" />
-
-                    <div
-                        className="absolute inset-0 opacity-[0.3]"
-                        style={{
-                            backgroundImage:
-                                'radial-gradient(rgba(100,116,139,.22) 1px, transparent 1px)',
-                            backgroundSize: '22px 22px',
-                            maskImage:
-                                'linear-gradient(to bottom, black, transparent 65%)',
-                            WebkitMaskImage:
-                                'linear-gradient(to bottom, black, transparent 65%)',
-                        }}
-                    />
-                </div>
-
-                {/* HEADER */}
-                <header className="shrink-0 bg-gradient-to-r from-[#061033] via-[#0b1d57] to-[#12328a] shadow-lg shadow-slate-950/20">
-                    <div className="w-full px-3 py-2 sm:px-5">
-                        <div className="flex items-center gap-2.5">
-                            <button
-                                type="button"
-                                onClick={() => setShowSidebar(true)}
-                                className="relative flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20 active:scale-95"
-                                title="Menu"
-                                aria-label="Buka menu"
-                            >
-                                <Icon type="menu" className="h-4 w-4" />
-                                <HamburgerBadge open={showSidebar} />
-                            </button>
-
-                            <div className="min-w-0">
-                                <h1 className="truncate text-sm font-semibold tracking-tight text-white">
-                                    Check Sheet Prediktif
-                                </h1>
-                                <p className="truncate text-[10px] text-blue-200/80">
-                                    Scan barcode mesin
-                                </p>
-                            </div>
-                        </div>
+            <div className="min-h-dvh bg-slate-50 pb-24 text-slate-800">
+                <header className="sticky top-0 z-20 flex items-center gap-3 bg-gradient-to-r from-[#061033] to-[#12328a] px-4 py-2.5">
+                    <button type="button" onClick={() => setShowSidebar(true)} aria-label="Buka menu"
+                        className="relative h-8 w-8 rounded-lg bg-white/10 text-white">
+                        ☰
+                        <HamburgerBadge open={showSidebar} />
+                    </button>
+                    <div>
+                        <h1 className="text-sm font-semibold text-white">Check Sheet Prediktif</h1>
+                        <p className="text-[11px] text-blue-200">Resume {NAMA_BULAN[bulan - 1]} {tahun}</p>
                     </div>
-
-                    <div className="h-[2px] bg-gradient-to-r from-blue-400 via-violet-400 to-cyan-300" />
                 </header>
 
-                {/* MAIN */}
-                <main className="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-3 py-2">
+                <main className="w-full space-y-3 p-3 sm:px-5">
+                    {errors?.kode && <p className="rounded-lg bg-red-50 p-3 text-xs text-red-600">{errors.kode}</p>}
 
-                    <div className="scan-rise w-full max-w-[420px]">
+                    <section className="space-y-3 rounded-xl bg-white p-3 shadow-sm">
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-sm font-bold text-slate-900">Rekap setahun</h2>
+                            <select value={tahun} onChange={(e) => ganti(bulan, Number(e.target.value))} aria-label="Tahun"
+                                className="w-24 rounded-lg border border-slate-200 bg-white py-1 text-sm">
+                                {daftarTahun.map((t) => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                        </div>
+                        <Angka data={[
+                            ['Rata-rata setahun', tahunan.rata === null ? '-' : `${tahunan.rata}%`, 'Item harian', 'biru'],
+                            ['Mesin pernah dicek', `${tahunan.mesin}/${ringkasan.length}`, `${ringkasan.length - tahunan.mesin} belum pernah`, 'hijau'],
+                            ['Abnormality setahun', tahunan.abnormal_total, `${tahunan.abnormal} belum selesai`, 'merah'],
+                        ]} />
+                        <div className="grid grid-cols-6 gap-1 lg:grid-cols-12">
+                            {tahunan.per_bulan.map((p, i) => (
+                                <button key={NAMA_BULAN[i]} type="button" onClick={() => ganti(i + 1, tahun)}
+                                    className={`rounded-md py-1 text-center ${bulan === i + 1 ? 'ring-2 ring-blue-600' : ''} ${warna(p)}`}>
+                                    <span className="block text-[10px]">{NAMA_BULAN[i].slice(0, 3)}</span>
+                                    <span className="block text-sm font-bold">{p === null ? '-' : `${p}%`}</span>
+                                    <Tanda data={tandaBulan(i)} />
+                                </button>
+                            ))}
+                        </div>
+                    </section>
 
-                        {/* PAGE INTRO */}
-                        <div className="mb-2 rounded-xl border border-slate-200/70 bg-white p-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_40px_-12px_rgba(15,23,42,0.12)]">
-                            <div className="flex items-center gap-2">
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-50 to-indigo-100 text-blue-600">
-                                    <Icon type="scan" className="h-4 w-4" />
-                                </div>
+                    <section className="space-y-2 rounded-xl bg-white p-3 shadow-sm">
+                        <h2 className="text-sm font-bold text-slate-900">{NAMA_BULAN[bulan - 1]} {tahun}</h2>
+                        <Angka data={[
+                            [bulanIni ? 'Sudah dicek hari ini' : 'Terisi lengkap', `${hitung('sudah')}/${wajib.length}`, bulanIni ? 'Semua item harian terisi' : '100% dalam sebulan', 'hijau'],
+                            [bulanIni ? 'Belum dicek hari ini' : 'Belum diisi', hitung('belum'), `${hitung('sebagian')} baru sebagian`, 'kuning'],
+                            ['Rata-rata sebulan', rata, 'Item harian', 'biru'],
+                            ['Abnormality', abnormal, 'Belum selesai', 'merah'],
+                        ]} />
+                    </section>
 
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <h2 className="text-sm font-bold tracking-tight text-slate-900">
-                                            Scan Barcode Mesin
-                                        </h2>
+                    <input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari mesin, line, atau divisi"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
 
-                                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[8px] font-bold text-blue-600">
-                                            CHECK SHEET
+                    <div className="flex gap-2 overflow-x-auto">
+                        {['semua', 'belum', 'sebagian', 'sudah'].map((f) => (
+                            <button key={f} type="button" onClick={() => setFilter(f)}
+                                className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${filter === f ? 'bg-blue-600 text-white' : 'bg-white text-slate-500'}`}>
+                                {f}
+                            </button>
+                        ))}
+                    </div>
+
+                    <ul className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
+                        {list.map((s) => {
+                            const st = status(s);
+                            return (
+                                <li key={s.id} className="rounded-lg bg-white px-3 py-2 shadow-sm">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="truncate text-xs font-semibold" title={s.nama}>{s.line} · {s.nama}</p>
+                                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${BADGE[st][1]}`}>
+                                            {bulanIni ? BADGE[st][0] : BADGE_BULAN[st]}{bulanIni && st === 'sebagian' && ` ${s.hari_ini}/${s.item_harian}`}
                                         </span>
                                     </div>
-
-                                    <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500">
-                                        Arahkan kamera ke barcode yang terpasang pada mesin atau line.
+                                    <p className="text-[11px] text-slate-500">
+                                        {s.divisi}, {s.persen === null ? 'belum ada hitungan' : `${s.persen}% terisi`}, dicek {s.hari_diisi} hari
+                                        {s.abnormal > 0 && <span className="text-rose-600">, {s.abnormal} abnormality</span>}
                                     </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* CAMERA CARD */}
-                        <div className="overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_40px_-12px_rgba(15,23,42,0.12)]">
-
-                            {/* CARD HEADER */}
-                            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 py-2">
-                                <div>
-                                    <p className="text-xs font-bold text-slate-800">
-                                        Pemindai Barcode
-                                    </p>
-                                    <p className="mt-0.5 text-[9px] text-slate-400">
-                                        QR Code dan Barcode 128
-                                    </p>
-                                </div>
-
-                                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[9px] font-semibold ${
-                                    cameraReady
-                                        ? 'bg-emerald-50 text-emerald-700'
-                                        : cameraError
-                                        ? 'bg-amber-50 text-amber-700'
-                                        : 'bg-blue-50 text-blue-600'
-                                }`}>
-                                    <span className={`h-1.5 w-1.5 rounded-full ${
-                                        cameraReady
-                                            ? 'bg-emerald-500'
-                                            : cameraError
-                                            ? 'bg-amber-500'
-                                            : 'bg-blue-500 scan-pulse'
-                                    }`} />
-                                    {cameraReady
-                                        ? 'Kamera aktif'
-                                        : cameraError
-                                        ? 'Kamera tidak aktif'
-                                        : 'Menghubungkan...'}
-                                </span>
-                            </div>
-
-                            {/* CAMERA AREA */}
-                            <div className="relative overflow-hidden bg-slate-950">
-
-                                <div
-                                    id={READER_ID}
-                                    className="w-full"
-                                />
-
-                                {/* OVERLAY PROCESSING */}
-                                {processing && (
-                                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/75 px-5 text-center backdrop-blur-sm">
-                                        <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/20 text-blue-300">
-                                            <Icon type="scan" className="h-5 w-5 scan-pulse" />
-                                        </div>
-
-                                        <p className="text-xs font-bold text-white">
-                                            Memeriksa barcode...
-                                        </p>
-
-                                        <p className="mt-1 text-[10px] text-slate-300">
-                                            Mohon tunggu sebentar
-                                        </p>
-                                    </div>
-                                )}
-
-                                {/* SCAN GUIDE */}
-                                {!processing && cameraReady && (
-                                    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-                                        <div className="relative h-40 w-40 max-w-[75%] rounded-xl border border-blue-300/60 shadow-[0_0_0_999px_rgba(2,6,23,0.18)]">
-                                            <span className="absolute -left-px -top-px h-5 w-5 rounded-tl-lg border-l-[3px] border-t-[3px] border-blue-400" />
-                                            <span className="absolute -right-px -top-px h-5 w-5 rounded-tr-lg border-r-[3px] border-t-[3px] border-blue-400" />
-                                            <span className="absolute -bottom-px -left-px h-5 w-5 rounded-bl-lg border-b-[3px] border-l-[3px] border-blue-400" />
-                                            <span className="absolute -bottom-px -right-px h-5 w-5 rounded-br-lg border-b-[3px] border-r-[3px] border-blue-400" />
-
-                                            <div className="scan-line absolute inset-x-3 top-1/2 h-[2px] bg-gradient-to-r from-transparent via-cyan-300 to-transparent shadow-[0_0_12px_rgba(34,211,238,.9)]" />
-                                        </div>
-                                    </div>
-                                )}
-
-                                {!cameraReady && !cameraError && (
-                                    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-950/70 text-center">
-                                        <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white">
-                                            <Icon type="camera" className="h-5 w-5" />
-                                        </div>
-                                        <p className="text-xs font-semibold text-white">
-                                            Menyiapkan kamera
-                                        </p>
-                                        <p className="mt-1 text-[10px] text-slate-300">
-                                            Mohon izinkan akses kamera pada browser
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* CAMERA DESCRIPTION */}
-                            <div className="border-b border-slate-100 bg-slate-50/70 px-3 py-1.5 text-center">
-                                <p className="text-[9px] text-slate-500">
-                                    Posisikan barcode di dalam kotak pemindaian agar terbaca dengan jelas.
-                                </p>
-                            </div>
-
-                            {/* FORM AREA */}
-                            <div className="space-y-2.5 p-3">
-
-                                {/* CAMERA ERROR */}
-                                {cameraError && (
-                                    <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2">
-                                        <Icon
-                                            type="alert"
-                                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600"
-                                        />
-                                        <p className="text-[10px] leading-relaxed text-amber-800">
-                                            {cameraError}
-                                        </p>
-                                    </div>
-                                )}
-
-                                {/* SCAN ERROR */}
-                                {(scanError || errors?.kode) && (
-                                    <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-2">
-                                        <Icon
-                                            type="alert"
-                                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600"
-                                        />
-                                        <div className="min-w-0 flex-1">
-                                            <p className="text-[10px] font-bold text-red-700">
-                                                Barcode tidak dapat diproses
-                                            </p>
-                                            <p className="mt-0.5 text-[10px] leading-relaxed text-red-600">
-                                                {scanError || errors.kode}
-                                            </p>
-                                        </div>
-
-                                        <button
-                                            type="button"
-                                            onClick={() => setScanError('')}
-                                            className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-red-400 hover:bg-red-100 hover:text-red-600"
-                                            aria-label="Tutup pesan"
-                                        >
-                                            <Icon type="close" className="h-3 w-3" />
-                                        </button>
-                                    </div>
-                                )}
-
-                                {/* MANUAL INPUT */}
-                                <div>
-                                    <div className="mb-1.5 flex items-center gap-2">
-                                        <div className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-50 text-blue-600">
-                                            <Icon type="keyboard" className="h-3.5 w-3.5" />
-                                        </div>
-
-                                        <div>
-                                            <p className="text-[10px] font-bold text-slate-800">
-                                                Input Kode Manual
-                                            </p>
-                                            <p className="text-[9px] text-slate-400">
-                                                Gunakan jika kamera tidak dapat digunakan
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    <form
-                                        onSubmit={(e) => {
-                                            e.preventDefault();
-                                            submitKode(manualKode);
-                                        }}
-                                        className="flex gap-2"
-                                    >
-                                        <input
-                                            value={manualKode}
-                                            onChange={(e) => setManualKode(e.target.value)}
-                                            placeholder="Contoh: CS-HEADREST-L1"
-                                            autoComplete="off"
-                                            className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium uppercase text-slate-700 outline-none transition placeholder:normal-case placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/10"
-                                        />
-
-                                        <button
-                                            type="submit"
-                                            disabled={!manualKode.trim() || processing}
-                                            className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3 text-xs font-semibold text-white shadow-md shadow-blue-500/20 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
-                                        >
-                                            {processing ? (
-                                                'Proses...'
-                                            ) : (
-                                                <>
-                                                    Buka
-                                                    <Icon type="arrow" className="h-3 w-3" />
-                                                </>
-                                            )}
-                                        </button>
-                                    </form>
-                                </div>
-
-                                {/* DIVIDER */}
-                                <div className="border-t border-slate-100" />
-                            </div>
-                        </div>
-
-                        {/* BOTTOM INFO */}
-                        <div className="mt-2 flex items-start gap-1.5 px-1">
-                            <Icon
-                                type="alert"
-                                className="mt-0.5 h-3 w-3 shrink-0 text-slate-400"
-                            />
-                            <p className="text-[9px] leading-relaxed text-slate-400">
-                                Pastikan barcode yang dipindai sesuai dengan mesin atau line yang akan diperiksa.
-                            </p>
-                        </div>
-                    </div>
+                                </li>
+                            );
+                        })}
+                        {!list.length && <li className="col-span-full p-6 text-center text-xs text-slate-400">Tidak ada check sheet yang cocok.</li>}
+                    </ul>
                 </main>
 
-                {/* FOOTER */}
-                <footer className="shrink-0 border-t border-slate-200/70 bg-white/70 backdrop-blur-xl">
-                    <div className="flex w-full items-center justify-center px-5 py-1.5">
-                        <p className="text-[10px] font-medium text-slate-400">
-                            © {new Date().getFullYear()} PT. Fuji Seat Indonesia
-                        </p>
-                    </div>
-                </footer>
+                <button type="button" onClick={() => setScan(true)}
+                    className="fixed bottom-4 left-4 right-4 z-30 px-6 sm:left-auto rounded-full bg-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/30">
+                    Scan barcode mesin
+                </button>
             </div>
+
+            {scan && <ScanModal onClose={() => setScan(false)} />}
         </>
     );
 }

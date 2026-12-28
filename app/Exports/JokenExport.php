@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Services\Excel\FormalExcelTemplate;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -75,80 +76,54 @@ class JokenExport
             $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($i))->setWidth($w);
         }
 
-        // ===== KOP DOKUMEN (baris 1-2) =====
-        $leftEnd  = Coordinate::stringFromColumnIndex($last - 2);
-        $rightBeg = Coordinate::stringFromColumnIndex($last - 1);
+        // ===== KOP DOKUMEN (baris 1-5 + spasi baris 6) =====
+        $rBase = FormalExcelTemplate::applyHeader($sheet, $last, [
+            'judul' => (string) ($j['judul'] ?? 'DOKUMEN STANDARISASI'),
+            'subjudul' => 'DOKUMEN STANDARISASI',
+            'no_dokumen' => $noReg ?: '-',
+            'tgl_terbit' => !empty($j['updated_at']) ? date('d-M-y', strtotime((string) $j['updated_at'])) : date('d-M-y'),
+            'tgl_revisi' => '-',
+            'revisi' => '-',
+            'halaman' => '1/1',
+        ]);
 
-        $sheet->mergeCells('A1:A2');
-        $sheet->mergeCells("B1:{$leftEnd}1");
-        $sheet->mergeCells("B2:{$leftEnd}2");
-        $sheet->mergeCells("{$rightBeg}1:{$lastCol}1");
-        $sheet->mergeCells("{$rightBeg}2:{$lastCol}2");
-
-        $sheet->setCellValue('B1', 'DOKUMEN STANDARISASI');
-        $this->str($sheet, 'B2', (string) ($j['judul'] ?? ''));
-        $sheet->setCellValue("{$rightBeg}1", 'NO. REGISTRASI');
-        $this->str($sheet, "{$rightBeg}2", $noReg);
-
-        $this->box($sheet, "A1:{$lastCol}2", self::BLACK);
-        $sheet->getStyle("A1:{$lastCol}2")->getBorders()->getOutline()->setBorderStyle(Border::BORDER_MEDIUM);
-
-        $sheet->getStyle('B1')->applyFromArray(['font' => ['bold' => true, 'size' => 9, 'color' => ['argb' => 'FF' . self::MUTED]]]);
-        $sheet->getStyle('B2')->applyFromArray(['font' => ['bold' => true, 'size' => 15]]);
-        $sheet->getStyle("{$rightBeg}1")->applyFromArray(['font' => ['bold' => true, 'size' => 8, 'color' => ['argb' => 'FF' . self::MUTED]]]);
-        $sheet->getStyle("{$rightBeg}2")->applyFromArray(['font' => ['bold' => true, 'size' => 12]]);
-        $sheet->getStyle("A1:{$lastCol}2")->getAlignment()
-            ->setVertical(Alignment::VERTICAL_CENTER)
-            ->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getRowDimension(1)->setRowHeight(20);
-        $sheet->getRowDimension(2)->setRowHeight(34);
-        $sheet->getRowDimension(3)->setRowHeight(12);
-
-        $logo = public_path('images/logo-mms.png');
-        if (is_file($logo)) {
-            $d = new Drawing();
-            $d->setPath($logo);
-            $d->setCoordinates('A1');
-            $d->setHeight(44);
-            $d->setOffsetX(12);
-            $d->setOffsetY(7);
-            $d->setWorksheet($sheet);
-        }
-
-        // ===== IDENTITAS (baris 4-8) =====
-        $this->sectionTitle($sheet, 'A4:B4', 'IDENTITAS PRODUKSI');
-        $this->sectionTitle($sheet, 'C4:G4', 'IDENTITAS PART');
+        // ===== IDENTITAS =====
+        $rIdHdr = $rBase;
+        $this->sectionTitle($sheet, "A{$rIdHdr}:B{$rIdHdr}", 'IDENTITAS PRODUKSI');
+        $this->sectionTitle($sheet, "C{$rIdHdr}:G{$rIdHdr}", 'IDENTITAS PART');
 
         foreach (self::PRODUKSI as $n => [$key, $label]) {
-            $r = 5 + $n;
+            $r = $rIdHdr + 1 + $n;
             $sheet->setCellValue("A{$r}", $label);
             $this->str($sheet, "B{$r}", (string) ($j[$key] ?? ''));
             $this->labelValue($sheet, "A{$r}", "B{$r}", "A{$r}:B{$r}");
         }
         foreach (self::PART as $n => [$key, $label]) {
-            $r = 5 + $n;
+            $r = $rIdHdr + 1 + $n;
             $sheet->mergeCells("D{$r}:G{$r}");
             $sheet->setCellValue("C{$r}", $label);
             $this->str($sheet, "D{$r}", (string) ($j[$key] ?? ''));
             $this->labelValue($sheet, "C{$r}", "D{$r}", "C{$r}:G{$r}");
         }
-        for ($r = 5; $r <= 8; $r++) {
+        for ($r = $rIdHdr + 1; $r <= $rIdHdr + 4; $r++) {
             $sheet->getRowDimension($r)->setRowHeight(22);
         }
-        $sheet->getRowDimension(9)->setRowHeight(14);
+        $rGap = $rIdHdr + 5;
+        $sheet->getRowDimension($rGap)->setRowHeight(12);
 
-        // ===== JUDUL TABEL (baris 10) =====
-        $sheet->mergeCells("A10:{$lastCol}10");
-        $sheet->setCellValue('A10', 'DETAIL STANDARISASI   ·   ' . count($rows) . ' proses');
-        $sheet->getStyle('A10')->applyFromArray(['font' => ['bold' => true, 'size' => 11]]);
-        $sheet->getStyle('A10')->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setIndent(1);
-        $sheet->getStyle("A10:{$lastCol}10")->getBorders()->getBottom()
+        // ===== JUDUL TABEL =====
+        $rTblTitle = $rGap + 1;
+        $sheet->mergeCells("A{$rTblTitle}:{$lastCol}{$rTblTitle}");
+        $sheet->setCellValue("A{$rTblTitle}", 'DETAIL STANDARISASI   ·   ' . count($rows) . ' proses');
+        $sheet->getStyle("A{$rTblTitle}")->applyFromArray(['font' => ['bold' => true, 'size' => 11]]);
+        $sheet->getStyle("A{$rTblTitle}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER)->setIndent(1);
+        $sheet->getStyle("A{$rTblTitle}:{$lastCol}{$rTblTitle}")->getBorders()->getBottom()
             ->setBorderStyle(Border::BORDER_MEDIUM)->getColor()->setARGB('FF' . self::BLACK);
-        $sheet->getRowDimension(10)->setRowHeight(24);
+        $sheet->getRowDimension($rTblTitle)->setRowHeight(24);
 
-        // ===== HEADER TABEL (baris 11-12) =====
-        $h1 = 11;
-        $h2 = 12;
+        // ===== HEADER TABEL =====
+        $h1 = $rTblTitle + 1;
+        $h2 = $rTblTitle + 2;
 
         $this->fill($sheet, "A{$h1}:{$tCol}{$h2}", self::HEAD);
         $this->box($sheet, "A{$h1}:{$tCol}{$h2}", self::GRAY);
@@ -248,6 +223,13 @@ class JokenExport
         $sheet->getStyle("A{$h1}:{$tCol}{$lastRow}")->getBorders()->getOutline()
             ->setBorderStyle(Border::BORDER_MEDIUM)->getColor()->setARGB('FF' . self::BLACK);
 
+        // ===== FOOTER FORMAL (Revisi & Approved/Checked/Issued) =====
+        $footerEnd = FormalExcelTemplate::applyFooter($sheet, $lastRow + 1, $last, [
+            'approved_name' => 'Manager',
+            'checked_name' => 'Supervisor',
+            'issued_name' => 'Foreman',
+        ]);
+
         // ===== Pengaturan cetak =====
         $ps = $sheet->getPageSetup();
         $ps->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
@@ -256,7 +238,7 @@ class JokenExport
         $ps->setFitToWidth(1);
         $ps->setFitToHeight(0);
         $ps->setHorizontalCentered(true);
-        $ps->setPrintArea("A1:{$lastCol}{$lastRow}");
+        $ps->setPrintArea("A1:{$lastCol}{$footerEnd}");
         $ps->setRowsToRepeatAtTopByStartAndEnd($h1, $h2);
         $sheet->getPageMargins()->setTop(0.4)->setBottom(0.5)->setLeft(0.3)->setRight(0.3);
 

@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\OverhaulMesin;
+use App\Services\Excel\FormalExcelTemplate;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
@@ -638,14 +639,38 @@ class OverhaulSc2Export implements FromArray, WithEvents, WithTitle
         $sheet->setShowGridlines(false);
         $sheet->getSheetView()->setZoomScale(90);
 
-        // Cetak: semua (jadwal + catatan) muat dalam 1 halaman
+        // Ganti baris 1-2 menjadi kop dokumen formal 5 baris (geser +3 baris ke bawah)
+        $sheet->unmergeCells("A1:{$akhir}1");
+        $sheet->unmergeCells("A2:{$akhir}2");
+        $sheet->setCellValue('A1', '');
+        $sheet->setCellValue('A2', '');
+        $sheet->insertNewRowBefore(1, 3);
+
+        FormalExcelTemplate::applyHeader($sheet, self::JUMLAH_KOLOM, [
+            'judul' => 'SCHEDULE OVERHAUL MESIN SC2',
+            'subjudul' => 'LAPORAN JADWAL TAHUN ' . $this->tahun,
+            'no_dokumen' => 'FJI-MTC-OHL-' . $this->tahun,
+            'tgl_terbit' => date('d-M-y'),
+            'tgl_revisi' => '-',
+            'revisi' => '-',
+            'halaman' => '1/1',
+        ], 1, true);
+
+        $newLast = $last + 3;
+        $footerEnd = FormalExcelTemplate::applyFooter($sheet, $newLast + 1, self::JUMLAH_KOLOM, [
+            'approved_name' => 'Manager',
+            'checked_name' => 'Supervisor',
+            'issued_name' => 'Foreman',
+        ]);
+
+        // Cetak: semua (jadwal + catatan + footer) muat dalam 1 halaman
         $setup = $sheet->getPageSetup();
         $setup->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
         $setup->setPaperSize(PageSetup::PAPERSIZE_A3);
         $setup->setFitToPage(true);
         $setup->setFitToWidth(1);
         $setup->setFitToHeight(1);
-        $setup->setPrintArea("A1:{$akhir}{$last}");
+        $setup->setPrintArea("A1:{$akhir}{$footerEnd}");
         $setup->setHorizontalCentered(true);
         $setup->setVerticalCentered(false);
 

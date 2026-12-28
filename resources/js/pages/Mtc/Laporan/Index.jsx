@@ -355,7 +355,7 @@ function ParetoChart({ data, metrik, warna, label, warnaDivisi }) {
 
 /* ---------- PARETO 10 TERATAS, MASING-MASING ZONA ---------- */
 
-function ParetoPerZona({ paretoZona, tahun }) {
+export function ParetoPerZona({ paretoZona, tahun }) {
     const [metrik, setMetrik] = useState('menit');
     const [kode, setKode] = useState(() => (paretoZona.find((z) => z.total_frekuensi > 0) ?? paretoZona[0])?.kode);
 
@@ -428,7 +428,7 @@ function ParetoPerZona({ paretoZona, tahun }) {
 const KODE_DIVISI = { Headrest: '1', Saidan: '2', Sewing: '3', Utility: '5' };
 const warnaDivisi = (nama) => warnaZona(KODE_DIVISI[nama] ?? nama);
 
-function ParetoSemua({ data, tahun }) {
+export function ParetoSemua({ data, tahun }) {
     const [metrik, setMetrik] = useState('menit');
     const baris = data?.[metrik] ?? [];
 
@@ -445,7 +445,7 @@ function ParetoSemua({ data, tahun }) {
     );
 }
 
-function DowntimeZona({ zonaTahun }) {
+export function DowntimeZona({ zonaTahun }) {
     const [metrik, setMetrik] = useState('menit');
 
     if (!zonaTahun?.zona?.length) return <Kosong>Data zona belum tersedia.</Kosong>;
@@ -524,7 +524,7 @@ function DowntimeZona({ zonaTahun }) {
 
 /* ---------- TAB MTTR & MTBF (grafik dipisah per kelompok zona) ---------- */
 
-function MttrMtbf({ data, tahun }) {
+export function MttrMtbf({ data, tahun }) {
     if (!data) return <Kosong>Data MTTR dan MTBF belum tersedia.</Kosong>;
 
     const nol = (a) => a.map((v) => v ?? 0);
@@ -748,7 +748,7 @@ const BlokGrafik = ({ judul, ket, children }) => (
 
 /* ---------- WEEKLY TAHUNAN: semua kelompok zona sekaligus ---------- */
 
-function WeeklyTahunan({ data }) {
+export function WeeklyTahunan({ data }) {
     if (!Array.isArray(data) || !data.length) return null;
 
     const tahun = data[0].tahun;
@@ -852,7 +852,7 @@ const garisHalus = (pts) =>
         return `${d} C${m},${py} ${m},${y} ${x},${y}`;
     }, '');
 
-const GrafikTahunan = React.memo(function GrafikTahunan({ data }) {
+export const GrafikTahunan = React.memo(function GrafikTahunan({ data }) {
     const [sembunyi, setSembunyi] = useState({});
     const list = (data ?? []).slice(-3);
     const n = list.length;

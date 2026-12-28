@@ -6,6 +6,7 @@ import { KpiTile, setDivColors } from './DashKit';
 import { AnnualDashboard, MonthlyDashboard } from './PreventifCharts';
 import { CheckSheetRingkas } from './CheckSheetChart';
 import { OverhaulDashboard } from './OverhaulChart';
+import DowntimeSlide, { kpiDowntime } from './DowntimeSlide';
 
 /* ------------------------------------------------------------------
 | ICON
@@ -109,10 +110,13 @@ function buildMonitoringUrl() {
 | MENU + URUTAN SLIDE (berputar otomatis)
 | Preventif (Periode, Bulanan) -> Check Sheet -> Overhaul -> Monitoring
 ------------------------------------------------------------------ */
+const ICON_PENDING_DT = 'M3 3v18h18M7 14l4-4 3 3 5-6';
+
 const SECTIONS = [
     { id: 'preventif', label: 'Preventive', icon: ICON_CHART },
     { id: 'checksheet', label: 'Check Sheet', icon: ICON_SHEET },
     { id: 'overhaul', label: 'Overhaul', icon: ICON_GEAR },
+    { id: 'downtime', label: 'Downtime', icon: ICON_PENDING_DT },
     { id: 'monitoring', label: 'Monitoring', icon: ICON_MONITOR },
 ];
 
@@ -121,6 +125,10 @@ const SLIDES = [
     { section: 'preventif', key: 'monthly', label: 'Bulanan', factor: 1 },
     { section: 'checksheet', key: 'cs_ringkas', label: 'Check Sheet', factor: 1 },
     { section: 'overhaul', key: 'overhaul', factor: 1 },
+    { section: 'downtime', key: 'dt_tahun', label: 'Downtime Tahun', factor: 1 },
+    { section: 'downtime', key: 'dt_zona', label: 'Downtime Zona', factor: 1 },
+    { section: 'downtime', key: 'dt_mttr', label: 'MTTR & MTBF', factor: 1 },
+    { section: 'downtime', key: 'dt_eff', label: 'Efisiensi', factor: 1 },
     { section: 'monitoring', key: 'monitoring', factor: 1, waitForDone: true },
 ];
 
@@ -463,6 +471,7 @@ export default function Welcome({
     pergeseranBulanan = PG_KOSONG,
     pergeseranPeriode = PG_KOSONG,
     divisiPeriode = [],
+    downtime = { tahun: new Date().getFullYear(), tahunList: [], zonaTahun: null, mttrMtbf: null },
 }) {
     setDivColors(warnaDivisi);
     const isLoggedIn = Boolean(usePage().props?.auth?.user);
@@ -484,6 +493,7 @@ export default function Welcome({
     const [csYear, setCsYear] = useState(Number(checkSheet.tahun));
     const [ohYear, setOhYear] = useState(Number(overhaul.tahun));
 
+    const [dtYear, setDtYear] = useState(Number(downtime.tahun));
     const [introDone, setIntroDone] = useState(false);
     const [pageLoaded, setPageLoaded] = useState(false);
     const [chartAnimated, setChartAnimated] = useState(false);
@@ -529,7 +539,7 @@ export default function Welcome({
     };
 
     useEffect(() => {
-        if (!autoRunning) return undefined;
+        if (!autoRunning || section === 'downtime') return undefined;
 
         const timer = setTimeout(() => {
             setSlideIndex((current) => (current + 1) % slides.length);
@@ -599,6 +609,7 @@ export default function Welcome({
                 tahun_selesai: selectedAnnualEndYear,
                 tahun_checksheet: csYear,
                 tahun_overhaul: ohYear,
+                tahun_downtime: dtYear,
                 ...override,
             },
             {
@@ -819,6 +830,16 @@ export default function Welcome({
                             : `Semua selesai · ${csKpi.abnormal_total ?? 0} temuan di ${csYear}`,
                 },
             ],
+        };
+    } else if (section === 'downtime') {
+        kpiInfo = {
+            title: 'Downtime Mesin',
+            period: `Januari - Desember ${downtime.tahun}`,
+            cards: kpiDowntime(downtime).map((c, i) => ({
+                ...c,
+                tone: ['red', 'blue', 'emerald'][i],
+                icon: icon([ICON_PENDING, ICON_GEAR, ICON_TREND][i]),
+            })),
         };
     } else if (section === 'monitoring') {
         kpiInfo = { title: 'Monitoring', period: 'Live', cards: [] };
@@ -1168,7 +1189,7 @@ export default function Welcome({
 
                     {/* progres pergantian slide */}
                     <div className="absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-white/5">
-                        {autoRunning && !slide.waitForDone && (
+                        {autoRunning && !slide.waitForDone && section !== 'downtime' && (
                             <div
                                 key={`${slideIndex}-${effectiveDuration}`}
                                 className="h-full origin-left bg-gradient-to-r from-sky-400 via-blue-500 to-white"
@@ -1188,7 +1209,7 @@ export default function Welcome({
                     {!isMonitoring && (
                         <div className="flex shrink-0 flex-wrap items-end justify-between gap-x-4 gap-y-2">
                             <div className="flex flex-wrap items-center gap-3">
-                                {section === 'preventif' && (
+                                {(section === 'preventif' || section === 'downtime') && (
                                     <Tabs
                                         active={activeSlide}
                                         onChange={(id) =>
@@ -1320,9 +1341,14 @@ export default function Welcome({
                                     </>
                                 )}
 
-                                <GhostBtn onClick={() => setShowTable(true)} title="Lihat tabel rincian">
+                                {section === 'downtime' ? (
+                                    <Sel id="dt_tahun" label="Tahun" width={78} value={dtYear} options={YEAR_OPTIONS}
+                                        onChange={(year) => { setDtYear(year); sendFilter({ tahun_downtime: year }); }} />
+                                ) : (
+                                    <GhostBtn onClick={() => setShowTable(true)} title="Lihat tabel rincian">
                                     <Icon d={ICON_TABLE} className="h-3.5 w-3.5" strokeWidth={2} />
                                 </GhostBtn>
+                                )}
                             </div>
                         </div>
                     )}
@@ -1399,6 +1425,16 @@ export default function Welcome({
                                 pergeseran={overhaul.pergeseran ?? PG_KOSONG}
                                 perMesin={overhaul.perMesin ?? []}
                                 animated={chartAnimated}
+                            />
+                        )}
+
+                        {section === 'downtime' && (
+                            <DowntimeSlide
+                                slide={activeSlide}
+                                data={downtime}
+                                jalan={autoRunning}
+                                durasi={slideDuration}
+                                onDone={() => setSlideIndex((i) => (i + 1) % slides.length)}
                             />
                         )}
 

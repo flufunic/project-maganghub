@@ -113,9 +113,16 @@ class CheckSheetController extends Controller
     // SCAN BARCODE
     // =====================================================
 
-    public function index()
+    public function index(Request $request)
     {
-        return Inertia::render('CheckSheet/Scan');
+        $bulan = max(1, min(12, $request->integer('bulan') ?: now()->month));
+        $tahun = max(2025, min(now()->year, $request->integer('tahun') ?: now()->year));
+        return Inertia::render('CheckSheet/Scan', [
+            'bulan'     => $bulan,
+            'tahun'     => $tahun,
+            'ringkasan' => \App\Support\CheckSheetRingkasanScan::build($bulan, $tahun),
+            'tahunan'   => \App\Support\CheckSheetRingkasanScan::tahunan($tahun), // baru
+        ]);
     }
 
     public function resolve(Request $request)
@@ -524,15 +531,22 @@ class CheckSheetController extends Controller
     // HALAMAN CHECK SHEET (per line / mesin)
     // =====================================================
 
-    public function show(Request $request, CheckSheet $checkSheet): Response
+    public function show(Request $request, CheckSheet $checkSheet)
     {
+        $line   = $this->lineUntuk($checkSheet, $request->integer('line_id') ?: null);
+        $lineId = $line?->id;
+
+        // admin wajib scan dulu, pimpinan bebas
+        if ($request->user()->role !== 'pimpinan'
+            && (session('line_akses', [])[$line?->kode] ?? 0) < now()->timestamp) {
+            return redirect()->route('check-sheets.index')
+                ->withErrors(['kode' => 'Scan barcode mesin dulu untuk membuka check sheet.']);
+        }
+
         $checkSheet->susunUlangNomorItem();
 
         $bulan = (int) ($request->bulan ?? now()->month);
         $tahun = (int) ($request->tahun ?? now()->year);
-
-        $line   = $this->lineUntuk($checkSheet, $request->integer('line_id') ?: null);
-        $lineId = $line?->id;
 
         if ($line) {
             session(['last_line' => $line->kode]);
@@ -540,7 +554,6 @@ class CheckSheetController extends Controller
             // ingat mesin ini, supaya tombol Back kembali ke Index 1 mesin
             $this->ingatMesin($line->id, $checkSheet->id);
         }
-
         $tanggalAwal = Carbon::create($tahun, $bulan, 1);
         $jumlahHari = $tanggalAwal->daysInMonth;
 

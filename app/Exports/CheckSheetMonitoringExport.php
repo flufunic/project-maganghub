@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\CheckSheet;
+use App\Services\Excel\FormalExcelTemplate;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Concerns\FromArray;
@@ -311,8 +312,9 @@ class CheckSheetMonitoringExport implements FromArray, WithEvents, WithTitle
                     $s->getColumnDimension($col)->setWidth($lebar);
                 }
 
-                // Foto (maks 110 x 100 px, proporsional)
+                // Foto (maks 110 x 100 px, proporsional) — geser +6 baris untuk kop dokumen
                 foreach ($this->fotos as [$koordinat, $path]) {
+                    $koordinat = preg_replace_callback('/(\d+)/', fn ($m) => (string) ((int) $m[1] + 6), $koordinat);
                     $ukuran = @getimagesize($path);
 
                     $d = new Drawing();
@@ -332,10 +334,25 @@ class CheckSheetMonitoringExport implements FromArray, WithEvents, WithTitle
                     $d->setWorksheet($s);
                 }
 
-                $s->getPageSetup()
-                    ->setOrientation('landscape')
-                    ->setFitToWidth(1)
-                    ->setFitToHeight(0);
+                // Kop dokumen formal 5 baris + spasi 1 baris di paling atas
+                $s->insertNewRowBefore(1, 6);
+                FormalExcelTemplate::applyHeader($s, 11, [
+                    'judul' => 'MONITORING RUNNING HOURS & BBM',
+                    'subjudul' => $this->checkSheet->nama_checksheet ?? 'Check Sheet',
+                    'no_dokumen' => $this->checkSheet->nomor_dokumen ?? '-',
+                    'tgl_terbit' => date('d-M-y'),
+                    'tgl_revisi' => '-',
+                    'revisi' => '-',
+                    'halaman' => '1/1',
+                ], 1, true);
+
+                $footerEnd = FormalExcelTemplate::applyFooter($s, $tinggi + 7, 11, [
+                    'approved_name' => 'Manager',
+                    'checked_name' => 'Supervisor',
+                    'issued_name' => 'Foreman',
+                ]);
+
+                FormalExcelTemplate::applyPrintSetup($s, $footerEnd, 11, true, 0);
             },
         ];
     }
