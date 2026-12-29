@@ -135,7 +135,10 @@ class SidebarNotificationService
         $besokStr = $tanggalBesok->format('Y-m-d');
 
         $semuaPreventif = PreventifMesin::where('is_hidden', false)
-            ->with(['checklists', 'planOverrides'])
+            ->with([
+                'checklists' => fn ($q) => $q->whereDate('tanggal', $kemarinStr),
+                'planOverrides',
+            ])
             ->get();
 
         /** @var PreventifMesinController $controller */
