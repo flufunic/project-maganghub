@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { printLaporanLengkap } from './monthlyPdf';
-import IntroLoader from './IntroLoader';
 import { KpiTile, setDivColors } from './DashKit';
 import { AnnualDashboard, MonthlyDashboard } from './PreventifCharts';
 import { CheckSheetRingkas } from './CheckSheetChart';
@@ -492,9 +491,8 @@ export default function Welcome({
 
     const [csYear, setCsYear] = useState(Number(checkSheet.tahun));
     const [ohYear, setOhYear] = useState(Number(overhaul.tahun));
-
     const [dtYear, setDtYear] = useState(Number(downtime.tahun));
-    const [introDone, setIntroDone] = useState(false);
+    const introDone = true;
     const [pageLoaded, setPageLoaded] = useState(false);
     const [chartAnimated, setChartAnimated] = useState(false);
     const [chartAnimationKey, setChartAnimationKey] = useState(0);
@@ -1059,7 +1057,6 @@ export default function Welcome({
     return (
         <>
             <Head title="Maintenance Monitoring" />
-            {!introDone && <IntroLoader onFinish={() => setIntroDone(true)} />}
 
             <style>{DASHBOARD_CSS}</style>
 

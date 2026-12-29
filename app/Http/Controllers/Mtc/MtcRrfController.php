@@ -90,9 +90,6 @@ class MtcRrfController extends Controller
 
     public function show(Request $request, Rrf $rrf)
     {
-        if ($request->user()->role === 'pimpinan') {
-            abort_unless(in_array($rrf->status, self::STATUS_PIMPINAN, true), 404);
-        }
 
         $rrf->load([
             'mtcRepair',

@@ -305,23 +305,8 @@ const getRole = (role) => ROLES[role] ?? ROLES.admin;
 ------------------------------------------------------------------ */
 
 const STYLES = `
-    @keyframes sbItem   { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
-    @keyframes sbFade   { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes sbPop    { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
-    @keyframes sbPing   { 0% { transform: scale(1); opacity: .5; } 80%,100% { transform: scale(2); opacity: 0; } }
-    @keyframes sbBar    { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-    @keyframes sbSpin   { to { transform: rotate(360deg); } }
-
-    .sb-item  { animation: sbItem .45s cubic-bezier(.22,1,.36,1) both; }
-    .sb-fade  { animation: sbFade .25s ease-out both; }
-    .sb-pop   { animation: sbPop .35s cubic-bezier(.22,1,.36,1) both; }
-    .sb-ping  { animation: sbPing 1.9s cubic-bezier(0,0,.2,1) infinite; }
-    .sb-bar   { transform-origin: center; animation: sbBar .3s cubic-bezier(.22,1,.36,1) both; }
-    .sb-spin  { animation: sbSpin .8s linear infinite; }
-
-    @media (prefers-reduced-motion: reduce) {
-        .sb-item,.sb-fade,.sb-pop,.sb-ping,.sb-bar,.sb-spin { animation: none !important; }
-    }
+    @keyframes sbSpin { to { transform: rotate(360deg); } }
+    .sb-spin { animation: sbSpin .8s linear infinite; }
 `;
 
 /* ------------------------------------------------------------------
@@ -336,7 +321,7 @@ function IconBox({ type, active, small = false }) {
             } ${
                 active
                     ? 'bg-gradient-to-br from-sky-400 to-indigo-500 text-white shadow-lg shadow-indigo-950/40'
-                    : 'bg-white/[0.06] text-slate-300 group-hover:scale-105 group-hover:bg-white/[0.12] group-hover:text-white'
+                    : 'bg-white/[0.06] text-slate-300 group-hover:bg-white/[0.12] group-hover:text-white'
             }`}
         >
             <Icon type={type} className={small ? 'h-4 w-4' : 'h-[18px] w-[18px]'} />
@@ -409,7 +394,7 @@ const NavRow = React.memo(function NavRow({
                 className={`h-4 w-4 shrink-0 transition-[transform,opacity,color] duration-200 ${
                     active
                         ? 'text-sky-300'
-                        : '-translate-x-1 text-slate-400 opacity-0 group-hover:translate-x-0 group-hover:opacity-100'
+                        : 'text-slate-400 opacity-0 group-hover:opacity-100'
                 }`}
             />
         </Link>
@@ -553,7 +538,7 @@ export default function Sidebar({ open, onClose }) {
                             onClick={onClose}
                             title="Tutup"
                             aria-label="Tutup menu"
-                            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/[0.06] text-white/70 outline-none transition-[transform,background-color,color] duration-200 hover:rotate-90 hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400/60 active:scale-95"
+                            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/[0.06] text-white/70 outline-none transition-[transform,background-color,color] duration-200 hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400/60 active:scale-95"
                         >
                             <Icon type="close" className="h-5 w-5" />
                         </button>
@@ -683,7 +668,7 @@ export default function Sidebar({ open, onClose }) {
                             onClick={() => setShowLogoutModal(true)}
                             title="Logout"
                             aria-label="Logout"
-                            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-red-500/15 text-red-200 outline-none transition-[transform,background-color,color,box-shadow] duration-200 hover:-translate-y-0.5 hover:bg-red-500 hover:text-white hover:shadow-lg hover:shadow-red-950/40 focus-visible:ring-2 focus-visible:ring-red-300 active:translate-y-0"
+                            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-red-500/15 text-red-200 outline-none transition-[transform,background-color,color,box-shadow] duration-200 hover:bg-red-500 hover:text-white hover:shadow-lg hover:shadow-red-950/40 focus-visible:ring-2 focus-visible:ring-red-300 active:translate-y-0"
                         >
                             <Icon type="logout" className="h-5 w-5" />
                         </button>

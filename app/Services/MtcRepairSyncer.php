@@ -34,7 +34,11 @@ class MtcRepairSyncer
         $idDariApi = [];
         $repairBaru = [];
 
-        DB::transaction(function () use ($data, &$baru, &$diperbarui, &$dilewati, &$idDariApi, &$repairBaru) {
+        $lama = MtcRepair::whereIn('qmos_repair_id', collect($data)->pluck('qmos_repair_id')->filter())
+            ->get()
+            ->keyBy('qmos_repair_id');
+
+        DB::transaction(function () use ($data, $lama, &$baru, &$diperbarui, &$dilewati, &$idDariApi, &$repairBaru) {
             foreach ($data as $item) {
                 if (!is_array($item) || (int) ($item['qmos_repair_id'] ?? 0) <= 0) {
                     $dilewati++;
@@ -47,7 +51,7 @@ class MtcRepairSyncer
                 $production  = $item['for_production_use'] ?? [];
                 $maintenance = $item['maintenance_result'] ?? [];
 
-                $existing = MtcRepair::where('qmos_repair_id', $id)->first();
+                $existing = $lama->get($id);
 
                 // Jangan menimpa baris impor Excel kalau ID-nya kebetulan bentrok
                 if ($existing && $existing->sumber !== self::SUMBER_QMOS) {
@@ -57,6 +61,9 @@ class MtcRepairSyncer
                 }
 
                 $idDariApi[] = $id;
+                if ($existing && $existing->raw_payload == $item) {
+                    continue; // tidak berubah, tidak usah ditulis ulang
+                }
 
                 // Status lokal jangan tertimpa kalau hasil sudah terkirim ke QMOS
                 $status = ($existing && $existing->callback_status === 'sent')
@@ -145,9 +152,7 @@ class MtcRepairSyncer
             ]);
         }
 
-        $dihapus = $lengkap
-            ? $this->hapusYangTidakAdaDiApi($idDariApi, $izinkanKosong)
-            : 0;
+        $dihapus = 0; // sinkron tidak boleh menghapus data apa pun
 
         return [
             'total_api'        => $total,
