@@ -15,11 +15,8 @@ const cariSuara = () =>
     new Promise((resolve) => {
         const synth = window.speechSynthesis;
         const pilih = () => {
-            const v = synth.getVoices();
-            return (
-                v.find((x) => x.name === 'Google Bahasa Indonesia') ||
-                v.find((x) => x.lang.toLowerCase().startsWith('id'))
-            );
+            const indo = synth.getVoices().filter((x) => x.lang.toLowerCase().startsWith('id'));
+            return indo.find((x) => x.localService) || indo[0];
         };
         if (synth.getVoices().length) return resolve(pilih());
         synth.addEventListener('voiceschanged', () => resolve(pilih()), { once: true });
