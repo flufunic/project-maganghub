@@ -641,7 +641,7 @@ export default function Dashboard({
 
                     <div className="border-t border-white/10 bg-black/10 px-4 py-4">
                         <p className="text-center text-[11px] font-medium text-white/50">
-                            © {new Date().getFullYear()} Emma Sarkilla
+                            © {new Date().getFullYear()} Maintenance Management System
                         </p>
                     </div>
                 </aside>

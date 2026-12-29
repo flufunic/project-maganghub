@@ -875,6 +875,10 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
 
         Route::post('/weekly/catatan', [MtcWeeklyController::class, 'simpanCatatan'])
             ->name('weekly.catatan');
+        
+        Route::post('/target-total', [MtcLaporanController::class, 'simpanTargetTotal'])
+            ->name('target-total');
+        
     });
 
 // Target dan analisa (simpan) - Admin saja

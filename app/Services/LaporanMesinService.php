@@ -11,6 +11,8 @@ use App\Models\ScheduleZona;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use App\Models\MtcWeeklySetting;
 
 /**
  * Laporan mesin (pengganti Excel "Reduce Pareto Problem Mesin") dari RRF "terverifikasi".
@@ -36,6 +38,9 @@ class LaporanMesinService
     /** Target total per bulan dari Excel Resume Downtime. */
     private const TARGET_EXCEL = [2024 => 1967, 2025 => 1225];
 
+    /** Target total per bulan yang dipatok SPV. Menimpa Target Repair. */
+    private const TARGET_TETAP = [2026 => 900];
+
     /** @var array<string, Collection> hasil ambil() per kombinasi argumen */
     private array $memoAmbil = [];
 
@@ -49,9 +54,10 @@ class LaporanMesinService
 
     /** @var array<int, Collection> */
     private array $memoMenuTarget = [];
+    private array $memoHistTarget = [];
 
     /** @var array<int, Collection> */
-    private array $memoHistTarget = [];
+    private array $memoLibur = [];
 
     /** @var array<string, string>|null cache zona_divisi per request */
     private static ?array $cacheZonaDivisi = null;
@@ -566,7 +572,7 @@ class LaporanMesinService
 
                 $t = ($menu[$k][$i] ?? 0) > 0 ? $menu[$k][$i] : null;
 
-                $zona[$k]['target'][$i] = (int) ($t ?? $default * $hari);
+                $zona[$k]['target'][$i] = (int) ($t ?? $default * $this->jumlahHariKerja($tahun, $m, $k));
             }
 
             if ($htot > 0) {
@@ -586,6 +592,10 @@ class LaporanMesinService
                     $total[$f][$i] += $v;
                 }
             }
+        }
+
+        if ($tetap = self::targetTotal($tahun)) {
+            $total['target'] = array_fill(0, 12, $tetap);
         }
 
         // Pareto 10 teratas setahun, masing-masing zona punya sendiri
@@ -684,6 +694,14 @@ class LaporanMesinService
      * Target menit sebulan (12 angka) satu tahun: ['total' => [...]|null, 'zona' => [kode => [...]|null]].
      * Menu Target Repair (mtc_downtime_targets) menimpa target dari history.
      */
+    /** Target total per bulan: isian dari halaman Laporan, kalau kosong pakai TARGET_TETAP. */
+    public static function targetTotal(int $tahun): ?int
+    {
+        $data = json_decode(Storage::get('mtc_target_total.json') ?? '[]', true);
+
+        return $data[$tahun] ?? (self::TARGET_TETAP[$tahun] ?? null);
+    }
+
     private function targetBulanan(int $y): array
     {
         $menu    = $this->targetTahunan($y);
@@ -693,7 +711,7 @@ class LaporanMesinService
 
         foreach (array_map('strval', array_keys(self::zonaDivisi())) as $z) {
             for ($i = 0; $i < 12; $i++) {
-                $v = ($menu[$z][$i] ?? 0) > 0 ? $menu[$z][$i] : $default * $this->jumlahHariKerja($y, $i + 1);
+                $v = ($menu[$z][$i] ?? 0) > 0 ? $menu[$z][$i] : $default * $this->jumlahHariKerja($y, $i + 1, $z);
                 $zona[$z][$i] = $v;
                 $total[$i] += $v;
             }
@@ -706,6 +724,11 @@ class LaporanMesinService
                     $total[$i] = self::TARGET_EXCEL[$y];
                 }
             }
+        }
+
+        // target total yang diisi lewat halaman Laporan (2026 default 900)
+        if ($tetap = self::targetTotal($y)) {
+            $total = array_fill(0, 12, $tetap);
         }
 
         return ['total' => $total, 'zona' => $zona];
@@ -1175,7 +1198,7 @@ class LaporanMesinService
         $per = [];
 
         for ($d = 1; $d <= $hariBulan; $d++) {
-            if (!$this->hariKerja((int) $t->tahun, (int) $t->bulan, $d)) {
+            if (!$this->hariKerja((int) $t->tahun, (int) $t->bulan, $d, (string) $t->zona)) {
                 $per[] = 0;   // Sabtu dan Minggu tidak punya target
                 continue;
             }
@@ -1189,20 +1212,27 @@ class LaporanMesinService
     }
 
     /** Hari kerja = Senin sampai Jumat (Sabtu dan Minggu libur). */
-    private function hariKerja(int $tahun, int $bulan, int $hari): bool
+    private function hariKerja(int $tahun, int $bulan, int $hari, ?string $zona = null): bool
     {
+        foreach (config('mtc.lantai', []) as $lantai => $l) {
+            if (!in_array($zona, array_map('strval', $l['zona']), true)) continue;
+
+            $libur = $this->memoLibur["$tahun-$bulan-$lantai"] ??=
+                MtcWeeklySetting::where(compact('tahun', 'bulan', 'lantai'))->first()?->hari_libur ?? false;
+
+            if (is_array($libur)) return !in_array($hari, array_map('intval', $libur), true);
+        }
+
         return !in_array(Carbon::create($tahun, $bulan, $hari, 0, 0, 0, self::TZ)->dayOfWeek, [0, 6], true);
     }
 
-    private function jumlahHariKerja(int $tahun, int $bulan): int
+    public function jumlahHariKerja(int $tahun, int $bulan, ?string $zona = null): int
     {
         $n = Carbon::create($tahun, $bulan, 1, 0, 0, 0, self::TZ)->daysInMonth;
         $k = 0;
 
         for ($d = 1; $d <= $n; $d++) {
-            if ($this->hariKerja($tahun, $bulan, $d)) {
-                $k++;
-            }
+            if ($this->hariKerja($tahun, $bulan, $d, $zona)) $k++;
         }
 
         return $k;
@@ -1225,7 +1255,7 @@ class LaporanMesinService
             $k = (string) $k;
 
             $hasil[$k] ??= array_map(
-                fn ($d) => $this->hariKerja($tahun, $bulan, $d) ? (int) config('mtc.target_default_hari', 10) : 0,
+                fn ($d) => $this->hariKerja($tahun, $bulan, $d, $k) ? (int) config('mtc.target_default_hari', 10) : 0,
                 range(1, $hariBulan)
             );
         }

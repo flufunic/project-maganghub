@@ -140,27 +140,40 @@ function Ringkasan({ opsi, rentang, onRentang, data, zona, onZona }) {
 }
 
 /** Menu pengaturan weekly: satu tombol, pilihan per kelompok zona. */
-function MenuAtur({ buka, onToggle, daftar, onPilih }) {
+function MenuAtur({ buka, onToggle, daftar, onPilih, onTarget, tahun, nilai, bisaEdit }) {
     return (
         <div className="relative">
             <button type="button" onClick={onToggle} className={tombolRingan}>
-                <Settings className="h-4 w-4" /> Atur target &amp; hari libur <ChevronDown className="h-3.5 w-3.5" />
+                <Settings className="h-4 w-4" /> Pengaturan <ChevronDown className="h-3.5 w-3.5" />
             </button>
 
             {buka && (
                 <>
                     <div className="fixed inset-0 z-30" onClick={onToggle} />
                     <div className="absolute right-0 z-40 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
-                        <p className="px-3 pb-1 pt-2 text-[11px] text-slate-400">Jumlah mesin, target, dan hari libur weekly</p>
-                        {daftar === undefined ? (
-                            <p className="px-3 py-3 text-xs text-slate-400">Memuat...</p>
-                        ) : (
-                            daftar.map((w) => (
-                                <button key={w.periode.lantai} type="button" onClick={() => onPilih(w.periode.lantai)} className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left transition hover:bg-slate-50">
-                                    <span className="block text-xs font-semibold text-slate-800">{w.lantai.label}</span>
-                                    <span className="block text-[11px] text-slate-400">{w.lantai.rincian}</span>
-                                </button>
-                            ))
+                        {bisaEdit && (
+                            <div className="border-b border-slate-100 px-3 py-2">
+                                <p className="mb-1.5 text-[11px] text-slate-400">Target total downtime</p>
+                                <TargetTotal key={`${tahun}-${nilai}`} tahun={tahun} nilai={nilai} />
+                            </div>
+                        )}
+
+                        <button type="button" onClick={onTarget} className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-slate-50">
+                            Target downtime per zona
+                        </button>
+
+                        {bisaEdit && (
+                            <>
+                                <p className="border-t border-slate-100 px-3 pb-1 pt-2 text-[11px] text-slate-400">Weekly: jumlah mesin, target, hari libur</p>
+                                {daftar === undefined ? (
+                                    <p className="px-3 py-2 text-xs text-slate-400">Memuat...</p>
+                                ) : daftar.map((w) => (
+                                    <button key={w.periode.lantai} type="button" onClick={() => onPilih(w.periode.lantai)} className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left hover:bg-slate-50">
+                                        <span className="block text-xs font-semibold text-slate-800">{w.lantai.label}</span>
+                                        <span className="block text-[11px] text-slate-400">{w.lantai.rincian}</span>
+                                    </button>
+                                ))}
+                            </>
                         )}
                     </div>
                 </>
@@ -188,21 +201,20 @@ function RincianZona({ data, warna = WARNA_LANTAI }) {
 
 /* ---------- GRAFIK BATANG BERTUMPUK PER ZONA ---------- */
 
-function ChartZona({ zona, metrik, target }) {
+function ChartZona({ zona, metrik, target, jajar = false }) {
     const W = 760, H = 310, L = 50, R = 14, T = 24, B = 30;
-    const iw = W - L - R;
-    const ih = H - T - B;
+    const iw = W - L - R, ih = H - T - B, gw = iw / 12;
 
     const total = BLN.map((_, i) => zona.reduce((a, z) => a + Number(z[metrik][i] || 0), 0));
-    const maks = Math.max(...total, ...(target ?? [0]), 1);
+    const nilai = jajar ? zona.flatMap((z) => z[metrik].map(Number)) : total;
+    const maks = Math.max(...nilai, ...(target ?? [0]), 1);
     const step = langkahBulat(maks / 4);
     const puncak = step * Math.ceil(maks / step);
     const ticks = Array.from({ length: Math.round(puncak / step) + 1 }, (_, i) => i * step);
 
     const y = (v) => T + ih - (v / puncak) * ih;
-    const gw = iw / 12;
-    const bw = Math.min(gw * 0.62, 38);
     const x = (i) => L + gw * i + gw / 2;
+    const bw = jajar ? (gw * 0.86) / zona.length : Math.min(gw * 0.62, 38);
 
     return (
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full select-none" role="img" aria-label="Downtime per zona per bulan">
@@ -215,28 +227,31 @@ function ChartZona({ zona, metrik, target }) {
 
             {BLN.map((b, i) => {
                 let acc = 0;
-                const lewat = target && target[i] > 0 && total[i] > target[i];
 
                 return (
                     <g key={b}>
-                        {zona.map((z) => {
+                        {zona.map((z, n) => {
                             const v = Number(z[metrik][i] || 0);
-
                             if (!v) return null;
 
-                            const atas = y(acc + v);
-                            const tinggi = Math.max(y(acc) - atas, 1.5);
-
+                            const kiri = jajar ? x(i) - (bw * zona.length) / 2 + bw * n : x(i) - bw / 2;
+                            const atas = y(jajar ? v : acc + v);
+                            const tinggi = Math.max(y(jajar ? 0 : acc) - atas, 1.5);
                             acc += v;
 
                             return (
-                                <rect key={z.kode} x={x(i) - bw / 2} y={atas} width={bw} height={tinggi} fill={warnaZona(z.kode)} stroke="#fff" strokeWidth="0.8">
-                                    <title>{`${z.label}: ${angka(v)} ${metrik === 'menit' ? 'menit' : 'kali'}`}</title>
-                                </rect>
+                                <g key={z.kode}>
+                                    <rect x={kiri} y={atas} width={bw} height={tinggi} fill={warnaZona(z.kode)} stroke="#fff" strokeWidth="0.8">
+                                        <title>{`${z.label}: ${angka(v)} ${metrik === 'menit' ? 'menit' : 'kali'}`}</title>
+                                    </rect>
+                                    {jajar && (
+                                        <text x={kiri + bw / 2} y={atas - 3} fontSize="7.5" textAnchor="middle" fill={target && v > target[i] ? '#e11d48' : '#475569'}>{angka(v)}</text>
+                                    )}
+                                </g>
                             );
                         })}
-                        {total[i] > 0 && (
-                            <text x={x(i)} y={y(total[i]) - 5} fontSize="9.5" fontWeight="700" textAnchor="middle" fill={lewat ? '#e11d48' : '#1e293b'}>{angka(total[i])}</text>
+                        {!jajar && total[i] > 0 && (
+                            <text x={x(i)} y={y(total[i]) - 5} fontSize="9.5" fontWeight="700" textAnchor="middle" fill={target && total[i] > target[i] ? '#e11d48' : '#1e293b'}>{angka(total[i])}</text>
                         )}
                         <text x={x(i)} y={T + ih + 16} fontSize="10" textAnchor="middle" fill="#475569">{b}</text>
                     </g>
@@ -244,10 +259,7 @@ function ChartZona({ zona, metrik, target }) {
             })}
 
             {target && (
-                <g>
-                    <polyline points={target.map((v, i) => `${x(i)},${y(v)}`).join(' ')} fill="none" stroke="#f59e0b" strokeWidth="2" strokeDasharray="6 5" strokeLinejoin="round" />
-                    {target.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r="2.5" fill="#fff" stroke="#f59e0b" strokeWidth="1.5" />)}
-                </g>
+                <polyline points={target.map((v, i) => `${x(i)},${y(v)}`).join(' ')} fill="none" stroke="#ef4444" strokeWidth="2" strokeDasharray="6 5" />
             )}
         </svg>
     );
@@ -438,14 +450,43 @@ export function ParetoSemua({ data, tahun }) {
                 <h3 className="text-sm font-bold text-slate-900">Pareto 10 teratas semua zona · Setahun {tahun}</h3>
                 <Toggle nilai={metrik} onChange={setMetrik} opsi={[['menit', 'Menit'], ['frekuensi', 'Frekuensi']]} />
             </div>
-            {baris.length
-                ? <ParetoChart data={baris} metrik={metrik} warnaDivisi={warnaDivisi} label="semua zona" />
-                : <Kosong />}
+            {baris.length ? (
+                <>
+                    <ParetoChart data={baris} metrik={metrik} warnaDivisi={warnaDivisi} label="semua zona" />
+
+                    <div className="mt-3 overflow-x-auto rounded-2xl border border-slate-100">
+                        <table className="w-full min-w-[620px] border-separate border-spacing-0">
+                            <thead>
+                                <tr>
+                                    <Th className="w-10 text-center">No</Th>
+                                    <Th>Problem</Th>
+                                    <Th className="text-right">Menit</Th>
+                                    <Th className="text-right">Kali</Th>
+                                    <Th className="text-right">Kumulatif</Th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {baris.map((p, i) => (
+                                    <tr key={`${p.problem}-${i}`} className="hover:bg-blue-50/40">
+                                        <Td className="text-center font-semibold text-slate-400">{i + 1}</Td>
+                                        <Td className="min-w-[220px] font-semibold text-slate-800">{p.problem}</Td>
+                                        <Td className="text-right font-bold text-slate-800">{angka(p.menit)}</Td>
+                                        <Td className="text-right">{angka(p.frekuensi)}</Td>
+                                        <Td className="text-right">{p.kumulatif}%</Td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </>
+            ) : <Kosong />}
         </section>
     );
 }
 
 export function DowntimeZona({ zonaTahun }) {
+
+    
     const [metrik, setMetrik] = useState('menit');
 
     if (!zonaTahun?.zona?.length) return <Kosong>Data zona belum tersedia.</Kosong>;
@@ -453,6 +494,9 @@ export function DowntimeZona({ zonaTahun }) {
     const { zona, total, tahun, target_default: def } = zonaTahun;
     const target = metrik === 'menit' ? total.target : null;
     const satuan = metrik === 'menit' ? 'menit' : 'kali';
+
+    const batas = Number(tahun) === 2026 ? 307 : null;
+    const kelompok = zona.filter((z) => z.kode !== 'lama');
 
     return (
         <section className="[content-visibility:auto] [contain-intrinsic-size:auto_600px]">
@@ -467,7 +511,8 @@ export function DowntimeZona({ zonaTahun }) {
                 <Toggle nilai={metrik} onChange={setMetrik} opsi={[['menit', 'Menit'], ['frekuensi', 'Frekuensi']]} />
             </div>
 
-            <ChartZona zona={zona} metrik={metrik} target={target} />
+            <ChartZona zona={batas ? kelompok : zona} metrik={metrik} jajar={!!batas}
+                target={batas && metrik === 'menit' ? Array(12).fill(batas) : target} />
 
             <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-slate-600">
                 {zona.map((z) => (
@@ -508,11 +553,11 @@ export function DowntimeZona({ zonaTahun }) {
                             ))}
                             <Td className="text-right font-bold text-slate-900">{angka(jumlah(total[metrik]))}</Td>
                         </tr>
-                        {metrik === 'menit' && (
-                            <tr className="bg-amber-50/60">
-                                <Td className="font-bold text-amber-800">TARGET</Td>
-                                {total.target.map((v, i) => <Td key={i} className="px-2 text-center font-semibold text-amber-700">{v ? angka(v) : '·'}</Td>)}
-                                <Td className="text-right font-bold text-amber-800">{angka(jumlah(total.target))}</Td>
+                        {metrik === 'menit' && batas && (
+                            <tr className="bg-rose-50/60">
+                                <Td className="font-bold text-rose-700">TARGET PER ZONA</Td>
+                                {BLN.map((b) => <Td key={b} className="px-2 text-center font-semibold text-rose-600">{batas}</Td>)}
+                                <Td className="text-right font-bold text-rose-700">{angka(batas * 12)}</Td>
                             </tr>
                         )}
                     </tbody>
@@ -1481,6 +1526,20 @@ function MenuUnduh({ onPilih }) {
     );
 }
 
+function TargetTotal({ tahun, nilai }) {
+    const [isi, setIsi] = useState(nilai ?? '');
+
+    return (
+        <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+            Target {tahun}/bulan
+            <input type="number" min="1" value={isi} onChange={(e) => setIsi(e.target.value)} className={`${selectCls} w-24`} />
+            <button type="button" className={tombol} onClick={() => router.post('/mtc/laporan/target-total', { tahun, target: isi }, { preserveScroll: true, preserveState: true })}>
+                Simpan
+            </button>
+        </span>
+    );
+}
+
 /* ---------- HALAMAN ---------- */
 
 export default function Index({
@@ -1677,17 +1736,16 @@ export default function Index({
 
                         <span className="mx-1 hidden h-6 w-px bg-slate-200 sm:block" />
 
-                        {bisaEdit && (
-                            <MenuAtur
-                                buka={menuAtur}
-                                onToggle={() => setMenuAtur((v) => !v)}
-                                daftar={dataWeekly?.weekly}
-                                onPilih={(k) => { setMenuAtur(false); setAtur(k); }}
-                            />
-                        )}
-                        <button type="button" onClick={() => setBukaTarget(true)} className={tombolRingan}>
-                            <TargetIcon className="h-4 w-4" /> Target downtime
-                        </button>
+                        <MenuAtur
+                            buka={menuAtur}
+                            onToggle={() => setMenuAtur((v) => !v)}
+                            daftar={dataWeekly?.weekly}
+                            onPilih={(k) => { setMenuAtur(false); setAtur(k); }}
+                            onTarget={() => { setMenuAtur(false); setBukaTarget(true); }}
+                            tahun={filters.tahun}
+                            nilai={zonaTahun?.total?.target?.[0]}
+                            bisaEdit={bisaEdit}
+                        />
                         <Link href="/mtc/laporan/history-mesin" className={tombolRingan}>
                             <History className="h-4 w-4" /> Riwayat mesin
                         </Link>

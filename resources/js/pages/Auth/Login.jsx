@@ -350,7 +350,7 @@ export default function Login() {
                     </div>
 
                     <p className="lg-rise mt-6 text-center text-xs text-slate-500" style={rise(5)}>
-                        © {new Date().getFullYear()} Emma Sarkilla
+                        © {new Date().getFullYear()} Maintenance Management System
                     </p>
                 </div>
             </div>

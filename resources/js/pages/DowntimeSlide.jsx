@@ -253,11 +253,18 @@ function Isi({ slide, data }) {
     }
 
     if (slide === 'dt_zona') {
+        const batas = Number(data.tahun) === 2026 ? 307 : null; // samakan dengan Index.jsx
+        const tampil = batas ? zona.filter((z) => z.kode !== 'lama') : zona;
+
         return (
             <>
-                <Grafik tumpuk judul="Downtime per zona (menit)" ket="Garis kuning = target."
-                    seri={zona.map((z) => ({ nama: z.label, warna: warnaZ(z.kode), nilai: z.menit }))}
-                    target={[{ nama: 'Target', warna: '#f59e0b', nilai: zonaTahun?.total?.target ?? [] }]} />
+                <Grafik tumpuk={!batas} judul="Downtime per zona (menit)" ket="Garis kuning = target."
+                    seri={tampil.map((z) => ({ nama: z.label, warna: warnaZ(z.kode), nilai: z.menit }))}
+                    target={[{
+                        nama: batas ? 'Target per zona' : 'Target',
+                        warna: '#f59e0b',
+                        nilai: batas ? Array(12).fill(batas) : zonaTahun?.total?.target ?? [],
+                    }]} />
                 <div className="grid gap-4 xl:grid-cols-2">
                     {(zonaTahun?.paretoZona ?? []).map((z) => <Pareto key={z.kode} W={760} judul={'Pareto ' + z.label} data={z.menit} warna={warnaZ(z.kode)} />)}
                 </div>

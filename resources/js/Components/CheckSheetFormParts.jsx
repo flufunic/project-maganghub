@@ -315,9 +315,7 @@ export const AppFooter = () => (
     <footer className="relative z-10 mt-auto border-t border-slate-200/80 bg-white/70">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-center px-5 py-3">
             <p className="text-[10px] font-medium text-slate-400">
-                © {new Date().getFullYear()} Emma Sarkilla
-                <span className="mx-1.5 text-slate-300">·</span>
-                Check Sheet Prediktif
+                © {new Date().getFullYear()} Maintenance Management System
             </p>
         </div>
     </footer>

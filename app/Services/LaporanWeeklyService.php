@@ -83,7 +83,7 @@ class LaporanWeeklyService
 
         $ada   = $this->settingTahun[$tahun]->get($lantai . '-' . $bulan);
         $def   = self::lantaiList()[$lantai];
-        $acuan = $this->acuan($lantai);
+        $acuan = $acuan = null;
 
         // jumlah mesin: Daftar Mesin / config mesin_zona (selain Sewing) lebih dulu, lalu Pengaturan, lalu config lantai
         $mesinGrup = $this->mesinGrup($lantai);

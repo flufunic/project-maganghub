@@ -10,6 +10,7 @@ use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use Illuminate\Support\Facades\Storage;
 
 
 class MtcLaporanController extends Controller
@@ -84,12 +85,13 @@ class MtcLaporanController extends Controller
                     ->map(fn ($r) => ['zona' => data_get($r, 'zona'), 'problem' => data_get($r, 'problem'), 'menit' => data_get($r, 'menit')])
                     ->values()
             )),
-            'targetBaris'      => $this->lazy(function () use ($tahun, $bulan) {
+            'targetBaris'      => $this->lazy(function () use ($tahun, $bulan, $service) {
                 $ada = MtcDowntimeTarget::where('tahun', $tahun)->where('bulan', $bulan)->get()
                     ->keyBy(fn ($t) => (string) $t->zona);
 
                 return collect(LaporanMesinService::zonaDivisi())->map(fn ($divisi, $zona) => [
                     'zona'         => (string) $zona,
+                    'hari_kerja'   => $service->jumlahHariKerja($tahun, $bulan, (string) $zona),
                     'divisi'       => $divisi,
                     'target_awal'  => $ada->get((string) $zona)?->target_awal,
                     'target_akhir' => $ada->get((string) $zona)?->target_akhir,
@@ -120,5 +122,21 @@ class MtcLaporanController extends Controller
             'terpilih'  => $mesin ? $service->riwayat((string) $mesin) : null,
             'filters'   => ['cari' => $cari, 'mesin' => $mesin],
         ]);
+    }
+
+    public function simpanTargetTotal(Request $request)
+    {
+        $this->izin($request);
+
+        $isi = $request->validate([
+            'tahun'  => 'required|integer|between:2020,2100',
+            'target' => 'required|integer|min:1',
+        ]);
+
+        $data = json_decode(Storage::get('mtc_target_total.json') ?? '[]', true);
+        $data[$isi['tahun']] = (int) $isi['target'];
+        Storage::put('mtc_target_total.json', json_encode($data));
+
+        return back();
     }
 }

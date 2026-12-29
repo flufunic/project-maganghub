@@ -9,7 +9,6 @@ const hariKerja = (tahun, bulan) =>
         .filter((d) => d !== 0 && d !== 6).length;
 
 function Isi({ filters, baris, bisaEdit, onTutup }) {
-    const hk = hariKerja(filters.tahun, filters.bulan);
     const [yakin, setYakin] = useState(false);
     const form = useForm({
         tahun: filters.tahun,
@@ -49,6 +48,7 @@ function Isi({ filters, baris, bisaEdit, onTutup }) {
             <div className="divide-y divide-slate-100">
                 {baris.map((b, i) => {
                     const v = form.data.target[i].nilai;
+                    const hk = b.hari_kerja ?? hariKerja(filters.tahun, filters.bulan);
                     return (
                         <div key={b.zona} className="grid items-center gap-3 py-3 sm:grid-cols-[1fr_auto_1fr]">
                             <p className="text-sm font-bold text-slate-800">Zona {b.zona} <span className="font-medium text-slate-400">- {b.divisi}</span></p>
@@ -110,7 +110,7 @@ export default function TargetPopup({ filters, baris, bisaEdit, onTutup }) {
                     <h3 className="text-sm font-bold text-slate-900">Target downtime {BULAN[filters.bulan - 1]} {filters.tahun}</h3>
                     <button type="button" onClick={onTutup} className="cursor-pointer text-slate-400" aria-label="Tutup"><X className="h-4 w-4" /></button>
                 </div>
-                <p className="mb-2 mt-1 text-xs leading-5 text-slate-500">Batas downtime per hari kerja (menit) tiap zona. Total sebulan dihitung dari Senin-Jumat. Kosongkan untuk kembali ke default.</p>
+                <p className="mb-2 mt-1 text-xs leading-5 text-slate-500">Batas downtime per hari kerja (menit) tiap zona. Total sebulan mengikuti hari libur di Pengaturan Weekly. Kosongkan untuk kembali ke default.</p>
 
                 {siap && baris
                     ? <Isi filters={filters} baris={baris} bisaEdit={bisaEdit} onTutup={onTutup} />
