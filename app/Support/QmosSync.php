@@ -150,6 +150,7 @@ class QmosSync
      */
     public static function run(array $rows, bool $prune = false, bool $force = false): array
     {
+        
         $firstRow = $rows ? reset($rows) : null;
 
         if (is_array($firstRow) && !in_array('no_mesin', self::columnsOf($firstRow), true)) {
@@ -175,6 +176,13 @@ class QmosSync
             $touched = [];
             $seen    = [];
 
+            $nomorMasuk = [];
+            foreach ($rows as $raw) {
+                if (is_array($raw) && ($no = self::normalize($raw)['no_mesin']) !== null) {
+                    $nomorMasuk[mb_strtolower($no)] = true;
+                }
+            }
+
             foreach ($rows as $raw) {
                 if (!is_array($raw)) {
                     continue;
@@ -199,7 +207,7 @@ class QmosSync
                 $type = self::syncType($r, $types, $cats, $stats);
                 $touched[$type->id] = true;
 
-                self::syncUnit($r, $type, $touched, $seen, $stats);
+                self::syncUnit($r, $type, $touched, $seen, $stats, $nomorMasuk);
             }
 
             /* ---------- HAPUS (SOFT DELETE) UNIT YANG SUDAH TIDAK ADA DI QMOS ---------- */
@@ -312,25 +320,42 @@ class QmosSync
         return $type;
     }
 
-    private static function syncUnit(array $r, MachineType $type, array &$touched, array &$seen, array &$stats): void
+    private static function syncUnit(array $r, MachineType $type, array &$touched, array &$seen, array &$stats, array $nomorMasuk): void
     {
-        $m = null;
+        // 1) No Mesin
+        $m = Machine::withTrashed()->where('no_kontrol', $r['no_mesin'])->first();
 
-        // 1) id unit di QMOS (paling stabil, tahan kalau No Mesin diganti di QMOS)
-        if ($r['qmos_id'] !== null) {
-            $m = Machine::withTrashed()->where('qmos_machine_id', $r['qmos_id'])->first();
+        if ($m && isset($seen[$m->id])) {
+            $stats['warnings'][] = "No Mesin kembar di QMOS: {$r['no_mesin']}";
+            return;
         }
 
-        // 2) No Mesin
-        $m ??= Machine::withTrashed()->where('no_kontrol', $r['no_mesin'])->first();
+        // baris lain cuma boleh dipakai kalau nomornya memang sudah tidak ada di QMOS
+        $boleh = fn (?Machine $x) => $x
+            && !isset($seen[$x->id])
+            && !isset($nomorMasuk[mb_strtolower($x->no_kontrol)]);
 
-        // 3) asset + urutan (tidak dipakai untuk asset sementara)
+        // 2) ID QMOS (untuk No Mesin yang diganti)
+        if (!$m && $r['qmos_id'] !== null) {
+            $calon = Machine::withTrashed()->where('qmos_machine_id', $r['qmos_id'])->first();
+            $m = $boleh($calon) ? $calon : null;
+        }
+
+        // 3) asset + urutan
         if (!$m && $r['urutan'] !== null && !str_starts_with($r['no_asset'], 'NA-')) {
             $m = Machine::withTrashed()
                 ->where('machine_type_id', $type->id)
                 ->where('urutan', $r['urutan'])
-                ->whereNotIn('id', array_keys($seen))
-                ->first();
+                ->get()
+                ->first($boleh);
+        }
+
+        // lepaskan ID QMOS dari baris lama supaya tidak dobel
+        if ($r['qmos_id'] !== null) {
+            Machine::withTrashed()
+                ->where('qmos_machine_id', $r['qmos_id'])
+                ->when($m, fn ($q) => $q->whereKeyNot($m->id))
+                ->update(['qmos_machine_id' => null]);
         }
 
         $data = [
