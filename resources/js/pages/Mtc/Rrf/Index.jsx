@@ -140,6 +140,13 @@ export default function Index({
 
     const [search, setSearch] = useState(filters.search ?? '');
     const statusAktif = filters.status ?? '';
+    const [sync, setSync] = useState(false);
+
+    const syncQmos = () => router.post('/mtc/sync', {}, {
+        preserveScroll: true,
+        onStart: () => setSync(true),
+        onFinish: () => setSync(false),
+    });
 
     /* ---------- EXPORT EXCEL (1 RRF) ---------- */
     const urlExportRrf = (id) => `/mtc/rrf/${id}/export`;
@@ -238,6 +245,16 @@ export default function Index({
                         </div>
 
                         {isAdmin && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={syncQmos}
+                                disabled={sync}
+                                className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-blue-200 bg-white px-4 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+                            >
+                                <RotateCcw className={`h-4 w-4 ${sync ? 'animate-spin' : ''}`} />
+                                {sync ? 'Menyinkronkan...' : 'Sync QMOS'}
+                            </button>
                             <Link
                                 href="/mtc/rrf/repair-mtc"
                                 className="group relative inline-flex h-10 items-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 text-xs font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/40 active:translate-y-0"
@@ -246,6 +263,7 @@ export default function Index({
                                 <Wrench className="relative h-4 w-4" />
                                 <span className="relative">Data Repair QMOS</span>
                             </Link>
+                         </div>
                         )}
                     </div>
                 </section>

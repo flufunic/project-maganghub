@@ -16,7 +16,7 @@ const BADGE = {
 };
 
 /** Jeda antar pengecekan notifikasi (ms). Sebelumnya 10000. */
-const JEDA_POLLING = 30000;
+const JEDA_POLLING = 60000;
 
 /**
  * Background statis (tanpa blur dan tanpa animasi): beberapa radial-gradient + titik-titik.

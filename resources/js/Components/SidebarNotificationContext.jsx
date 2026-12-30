@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 
-const POLL_MS = 30000;
+const POLL_MS = 60000;
 const SOUND_STORAGE_KEY = 'sb_notif_sound';
 
 const SidebarNotificationContext = createContext({
