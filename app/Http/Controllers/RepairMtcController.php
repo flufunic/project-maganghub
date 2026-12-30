@@ -211,7 +211,7 @@ class RepairMtcController extends Controller
             $h = $syncer->jalankan();
 
             $pesan = "Sinkronisasi selesai. API melaporkan {$h['total_api']} data. "
-                . "Baru: {$h['baru']}, diperbarui: {$h['diperbarui']}, dilewati: {$h['dilewati']}.";
+                . "Baru: {$h['baru']}, diperbarui: {$h['diperbarui']}, dilewati: {$h['dilewati']}, dihapus: {$h['dihapus']}.";
 
             return redirect()
                 ->route('mtc.rrf.repair-mtc.index')

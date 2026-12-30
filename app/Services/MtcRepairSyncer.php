@@ -152,7 +152,7 @@ class MtcRepairSyncer
             ]);
         }
 
-        $dihapus = 0; // sinkron tidak boleh menghapus data apa pun
+        $dihapus = $lengkap ? $this->hapusYangTidakAdaDiApi($idDariApi) : 0;
 
         return [
             'total_api'        => $total,

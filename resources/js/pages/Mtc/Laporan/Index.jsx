@@ -1749,6 +1749,9 @@ export default function Index({
                         <Link href="/mtc/laporan/history-mesin" className={tombolRingan}>
                             <History className="h-4 w-4" /> Riwayat mesin
                         </Link>
+                        <Link href={`/mtc/laporan/activity?tahun=${filters.tahun}`} className={tombolRingan}>
+                            <FileSpreadsheet className="h-4 w-4" /> Activity perbaikan
+                        </Link>
                         <MenuUnduh onPilih={unduh} />
                     </div>
                 </section>
