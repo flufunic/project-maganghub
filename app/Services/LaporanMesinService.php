@@ -368,6 +368,7 @@ class LaporanMesinService
             'line'             => $b['lokasi'] ?: $b['line'],
             'model'            => $b['model'],
             'shift'            => $b['shift'],
+            'ket'              => $b['ket'],
             'problem'          => $b['problem'],
             'divisi'           => $b['divisi'],
             'zona'             => $b['zona'],
@@ -619,8 +620,8 @@ class LaporanMesinService
             'total'          => $total,
             'paretoZona'     => $paretoZona,
             'paretoSemua'    => [
-                'menit'     => array_slice($this->pareto($rrfTahun->values(), 'menit'), 0, 10),
-                'frekuensi' => array_slice($this->pareto($rrfTahun->values(), 'frekuensi'), 0, 10),
+                'menit'     => $this->paretoPisahZona($rrfTahun, 'menit'),
+                'frekuensi' => $this->paretoPisahZona($rrfTahun, 'frekuensi'),
             ],
             'target_default' => $default,
         ];
@@ -1052,6 +1053,7 @@ class LaporanMesinService
             'divisi'          => $zona ? (self::zonaDivisi()[$zona] ?? 'Lainnya') : 'Belum ada zona',
             'line'            => $model ?? (trim((string) $r->location) ?: '-'),
             'lokasi'          => $r->location,
+            'ket'             => $rrf->remark,
             'model'           => $model,
             'mesin'           => $r->machine,
             'mesin_no'        => $r->machine_no,
@@ -1286,6 +1288,91 @@ class LaporanMesinService
         }
 
         return $hasil;
+    }
+
+    /** 10 teratas semua zona, problem yang sama di zona berbeda dihitung terpisah. */
+    private function paretoPisahZona(Collection $baris, string $metrik): array
+    {
+        $semua = $baris->groupBy(fn ($b) => $b['zona'] ?? '-')
+            ->flatMap(fn (Collection $g, $zona) => collect($this->pareto($g->values(), $metrik))
+                ->map(fn ($p) => [
+                    'problem'    => $p['problem'],
+                    'menit'      => $p['menit'],
+                    'frekuensi'  => $p['frekuensi'],
+                    'per_divisi' => [['divisi' => self::labelZona((string) $zona), 'menit' => $p['menit'], 'frekuensi' => $p['frekuensi']]],
+                ]))
+            ->sortByDesc($metrik)
+            ->values();
+
+        $total = max(1, $semua->sum($metrik));
+        $kum   = 0;
+
+        return $semua->take(10)->map(function ($p) use ($metrik, $total, &$kum) {
+            $kum += $p[$metrik];
+            $p['kumulatif'] = round($kum / $total * 100, 1);
+
+            return $p;
+        })->values()->all();
+    }
+
+    /** Activity perbaikan untuk dashboard: 'bulanan' (seperti Excel), 'bulan10' dan 'top10'. */
+    public function activityTahunan(int $tahun): array
+    {
+        $rrf = $this->ambil(
+            Carbon::create($tahun, 1, 1, 0, 0, 0, self::TZ)->utc(),
+            Carbon::create($tahun, 12, 31, 23, 59, 59, self::TZ)->utc(),
+            true,
+            true
+        );
+
+        $analisa = RrfAnalysis::whereIn('rrf_id', $rrf->pluck('rrf_id'))->get()->keyBy('rrf_id');
+
+        $isi = function (array $b, ?int $total = null) use ($analisa) {
+            $a     = $analisa->get($b['rrf_id']);
+            $cause = $a?->root_cause ?: $b['cause'];
+
+            return [
+                'rrf_id'         => $b['rrf_id'],
+                'bulan'          => (int) substr($b['tanggal'], 5, 2),
+                'menit'          => $total ?? $b['menit'],
+                'problem'        => $b['problem'],
+                'zona'           => $b['zona'] ? self::labelZona($b['zona']) : 'Belum ada zona',
+                // teks bawaan impor bukan cause sebenarnya
+                'cause'          => str_starts_with((string) $cause, 'Impor Excel') ? null : $cause,
+                'countermeasure' => $a?->cm_how ?: ($a?->cm_what ?: $b['counter_measure']),
+                'foto'           => collect($b['photos'])->where('tipe', 'before')->pluck('url')->values()->all(),
+                'ket'            => $b['ket'],
+            ];
+        };
+
+        // satu kejadian terlama tiap bulan
+        $bulanan = $rrf->groupBy(fn ($b) => (int) substr($b['tanggal'], 5, 2))
+            ->sortKeys()
+            ->map(fn (Collection $g) => $isi($g->sort(fn ($x, $y) =>
+                [$y['menit'], $analisa->has($y['rrf_id'])] <=> [$x['menit'], $analisa->has($x['rrf_id'])]
+            )->first()))
+            ->values()->all();
+
+        // 10 problem terbesar; wakilnya yang sudah dianalisa, kalau belum ada yang terlama
+        $peringkat = fn (Collection $data) => $data->groupBy(fn ($b) => $this->kunciTop($b['zona'], $b['problem']))
+            ->map(fn (Collection $g) => [
+                'total' => $g->sum('menit'),
+                'kali'  => $g->count(),
+                'wakil' => $g->sort(fn ($x, $y) =>
+                    [$analisa->has($y['rrf_id']), $y['menit']] <=> [$analisa->has($x['rrf_id']), $x['menit']]
+                )->first(),
+            ])
+            ->sortBy([['total', 'desc'], ['kali', 'desc']])
+            ->take(10)
+            ->map(fn ($g) => $isi($g['wakil'], $g['total']))
+            ->values()->all();
+
+        // 10 besar tiap bulan, kuncinya nomor bulan
+        $bulan10 = $rrf->groupBy(fn ($b) => (int) substr($b['tanggal'], 5, 2))
+            ->map($peringkat)
+            ->all();
+
+        return ['bulanan' => $bulanan, 'bulan10' => $bulan10, 'top10' => $peringkat($rrf)];
     }
 
     private function pareto(Collection $baris, string $metrik): array

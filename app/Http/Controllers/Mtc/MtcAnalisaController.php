@@ -193,4 +193,5 @@ class MtcAnalisaController extends Controller
         return redirect('/mtc/laporan/analisa/' . $rrf->id)
             ->with('success', 'Analisa berhasil dihapus.');
     }
+
 }

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
 
 const inputClass =
-    'h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-sm text-slate-900 outline-none placeholder:text-slate-400 hover:border-slate-400 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/30';
+    'h-14 w-full rounded-xl border border-transparent bg-slate-100 px-5 text-base text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#0f2f66] focus:bg-white';
 
 export default function Login() {
     const { data, setData, post, processing } = useForm({
@@ -52,116 +52,75 @@ export default function Login() {
         <>
             <Head title="Login" />
 
-            <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#030a22] via-[#0a1f5c] to-[#0e4a9a] px-4 py-10">
-                <div className="w-full max-w-md">
-                    <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#080d2b] shadow-2xl shadow-black/40">
-                        <div className="h-1 bg-gradient-to-r from-sky-400 to-blue-600" />
+            <div className="flex min-h-[100dvh] w-full flex-col bg-white md:flex-row">
+                {/* Form */}
+                <main className="flex flex-1 flex-col items-center justify-center px-6 py-10 sm:px-12">
+                    <img src="/images/logo-mms.png" alt="Logo MMS" className="h-24 w-24 object-contain sm:h-28 sm:w-28" />
+                    <h1 className="mt-5 text-4xl font-bold text-[#0a1f44] sm:text-5xl">Sign In</h1>
+                    <p className="mt-3 text-center text-sm text-slate-500 sm:text-base">Masuk dengan username dan password</p>
 
-                        <div className="p-7 sm:p-9">
-                            <div className="flex items-center gap-3">
-                                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-blue-700 text-white">
-                                    <svg
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.8"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        className="h-6 w-6"
-                                        aria-hidden="true"
-                                    >
-                                        <path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3.6 17.1a1.9 1.9 0 0 0 2.7 2.7l5.7-5.7a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z" />
-                                    </svg>
-                                </span>
-                                <div>
-                                    <h1 className="text-xl font-bold text-white">Sistem Maintenance</h1>
-                                    <p className="text-sm text-[#8f9bd1]">Masuk untuk melanjutkan</p>
-                                </div>
-                            </div>
+                    {alert && (
+                        <p role="alert" className="mt-4 w-full max-w-md rounded-lg bg-red-50 px-4 py-3 text-center text-sm text-red-700">
+                            {alert}
+                        </p>
+                    )}
 
-                            {alert && (
-                                <div
-                                    role="alert"
-                                    className="mt-6 rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
-                                >
-                                    {alert}
-                                </div>
-                            )}
+                    <form onSubmit={submit} className="mt-8 flex w-full max-w-md flex-col items-center gap-4" noValidate>
+                        <input
+                            type="text"
+                            aria-label="Username"
+                            placeholder="Username"
+                            value={data.name}
+                            onChange={change('name')}
+                            autoComplete="username"
+                            autoFocus
+                            className={inputClass}
+                        />
 
-                            <form onSubmit={submit} className="mt-7 space-y-5" noValidate>
-                                <div>
-                                    <label htmlFor="username" className="mb-2 block text-sm font-medium text-slate-300">
-                                        Username
-                                    </label>
-                                    <input
-                                        id="username"
-                                        type="text"
-                                        value={data.name}
-                                        onChange={change('name')}
-                                        placeholder="Masukkan username"
-                                        autoComplete="username"
-                                        autoFocus
-                                        className={inputClass}
-                                    />
-                                </div>
-
-                                <div>
-                                    <label htmlFor="password" className="mb-2 block text-sm font-medium text-slate-300">
-                                        Password
-                                    </label>
-                                    <div className="relative">
-                                        <input
-                                            id="password"
-                                            type={showPassword ? 'text' : 'password'}
-                                            value={data.password}
-                                            onChange={change('password')}
-                                            placeholder="Masukkan password"
-                                            autoComplete="current-password"
-                                            className={`${inputClass} pr-14`}
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowPassword((v) => !v)}
-                                            aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                                            className="absolute inset-y-0 right-0 flex items-center rounded-r-xl px-4 text-black"
-                                        >
-                                            <svg
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                strokeWidth="1.8"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                                className="h-5 w-5"
-                                                aria-hidden="true"
-                                            >
-                                                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                                                <circle cx="12" cy="12" r="3" />
-                                                {showPassword && <path d="M3 3l18 18" />}
-                                            </svg>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <button
-                                    type="submit"
-                                    disabled={processing}
-                                    className="h-12 w-full rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-sm font-bold text-white hover:brightness-110 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-400/40 disabled:opacity-60"
-                                >
-                                    {processing ? 'Memproses...' : 'Masuk'}
-                                </button>
-                            </form>
-
-                            <Link href="/" className="mt-5 block text-center text-sm text-[#8f9bd1] hover:text-white">
-                                Kembali ke dashboard
-                            </Link>
+                        <div className="relative w-full">
+                            <input
+                                type={showPassword ? 'text' : 'password'}
+                                aria-label="Password"
+                                placeholder="Password"
+                                value={data.password}
+                                onChange={change('password')}
+                                autoComplete="current-password"
+                                className={`${inputClass} pr-28`}
+                            />
+                            <button
+                                type="button"
+                                onClick={() => setShowPassword((v) => !v)}
+                                className="absolute inset-y-0 right-0 cursor-pointer px-4 text-sm font-medium text-slate-500 hover:text-[#0f2f66]"
+                            >
+                                {showPassword ? 'Sembunyikan' : 'Tampilkan'}
+                            </button>
                         </div>
-                    </div>
 
-                    <p className="mt-6 text-center text-xs text-white/50">
-                        © {new Date().getFullYear()} Maintenance Management System
+                        <button
+                            type="submit"
+                            disabled={processing}
+                            className="mt-2 h-14 w-full cursor-pointer rounded-xl bg-[#0f2f66] px-12 text-base font-bold uppercase tracking-wide text-white hover:bg-[#0a1f44] focus-visible:ring-4 focus-visible:ring-blue-300 disabled:cursor-wait disabled:opacity-60"
+                        >
+                            {processing ? 'Memproses...' : 'Sign In'}
+                        </button>
+                    </form>
+                </main>
+
+                {/* Panel lengkung */}
+                <aside className="flex flex-col items-center justify-center bg-gradient-to-br from-[#1a4690] to-[#0a1f44] rounded-t-[40px] px-6 py-8 text-center text-white md:w-1/2 md:rounded-none md:rounded-l-[100px] md:py-10 lg:rounded-l-[180px]">
+                    <h2 className="text-3xl font-bold lg:text-5xl">Halo!</h2>
+                    <p className="mt-4 max-w-md text-sm leading-relaxed text-blue-100 lg:text-lg">
+                        Maintenance Management System
+                        <br />
+                        PT. Fuji Seat Indonesia
                     </p>
-                </div>
+                    <Link
+                        href="/"
+                        className="mt-6 rounded-lg border border-white/70 px-10 py-2.5 text-xs font-bold uppercase tracking-wide hover:bg-white hover:text-[#0a1f44]"
+                    >
+                        Dashboard
+                    </Link>
+                </aside>
             </div>
         </>
     );

@@ -335,6 +335,9 @@ class PreventifMesinController extends Controller
             $annualReport
         );
 
+        $downtime = app(\App\Services\DashboardDowntimeService::class)->data($request->integer('tahun_downtime') ?: null);
+        $downtime['activity'] = app(\App\Services\LaporanMesinService::class)->activityTahunan((int) $downtime['tahun']);
+
         return Inertia::render('Welcome', [
             'bulan' => $bulan,
             'tahun' => $tahun,
@@ -376,7 +379,7 @@ class PreventifMesinController extends Controller
             'terlewatSemua' => $dash['terlewatSemua'],
             'tanpaJadwal' => $dash['tanpaJadwal'],
             'abnormalitasTerbuka' => $dash['abnormalitasTerbuka'],
-            'downtime' => app(\App\Services\DashboardDowntimeService::class)->data(request()->integer('tahun_downtime') ?: null),
+            'downtime' => $downtime,
 
             'checkSheet' => app(\App\Http\Controllers\CheckSheetController::class)
                 ->dashboardData($request->integer('tahun_checksheet', now()->year)),

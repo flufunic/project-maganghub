@@ -36,7 +36,6 @@ use App\Http\Controllers\Mtc\MtcLaporanExportController;
 use App\Http\Controllers\Mtc\MtcWeeklyController;
 use App\Http\Controllers\Mtc\MtcAnalisaReportController;
 use App\Models\MtcRepair;
-use App\Http\Controllers\Mtc\MtcActivityController;
 
 /*
 |--------------------------------------------------------------------------
@@ -832,10 +831,6 @@ Route::middleware(['auth', 'role:admin,pimpinan'])
 
         Route::get('/history-mesin', [MtcLaporanController::class, 'history'])
             ->name('history');
-
-        // BARU: Activity perbaikan
-        Route::get('/activity', [MtcActivityController::class, 'index'])
-            ->name('activity');
 
         Route::get('/analisa/{rrf}', [MtcAnalisaController::class, 'show'])
             ->whereNumber('rrf')

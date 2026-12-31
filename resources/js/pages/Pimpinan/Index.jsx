@@ -714,7 +714,10 @@ export default function Index({ user, laporans = [], flash }) {
                                                     <td className="px-5 py-4">
                                                         <div className="flex items-center gap-2.5">
                                                             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-sky-100 to-indigo-100 text-xs font-bold text-indigo-600">
-                                                                {(item.dikirim_oleh || 'A').charAt(0).toUpperCase()}
+                                                                <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+                                                                    <circle cx="12" cy="8" r="4" />
+                                                                    <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z" />
+                                                                </svg>
                                                             </div>
                                                             <span className="text-slate-600">{item.dikirim_oleh || '-'}</span>
                                                         </div>

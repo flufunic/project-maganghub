@@ -126,6 +126,7 @@ const SLIDES = [
     { section: 'overhaul', key: 'overhaul', factor: 1 },
     { section: 'downtime', key: 'dt_tahun', label: 'Downtime Tahun', factor: 1 },
     { section: 'downtime', key: 'dt_zona', label: 'Downtime Zona', factor: 1 },
+    { section: 'downtime', key: 'dt_rca', label: 'Activity / RCA', factor: 1 },
     { section: 'downtime', key: 'dt_mttr', label: 'MTTR & MTBF', factor: 1 },
     { section: 'downtime', key: 'dt_eff', label: 'Efisiensi', factor: 1 },
     { section: 'monitoring', key: 'monitoring', factor: 1, waitForDone: true },
@@ -1071,9 +1072,9 @@ export default function Welcome({
                 <header className="relative z-40 shrink-0 border-b border-[#232b66]/80 bg-[#080d2b]/90 backdrop-blur-xl">
                     <div className="flex h-14 items-center gap-3 px-3 sm:px-5">
                         <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-blue-700 text-white shadow-lg shadow-blue-950/50">
-                                <Icon d={ICON_BRAND} className="h-5 w-5" />
-                            </span>
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 shadow-md">
+                                <img src="/images/logo-mms.png" alt="Logo MMS" className="h-full w-full object-contain" />
+                            </div>
                             <h1 className="hidden truncate text-sm font-extrabold tracking-tight text-white md:block">
                                 Maintenance Dashboard
                             </h1>

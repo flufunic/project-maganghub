@@ -469,7 +469,6 @@ export default function Sidebar({ open, onClose }) {
     const delay = () => 80 + urutan++ * 35;
     const anim = open ? 'sb-item' : '';
 
-    const inisial = (user?.name ?? 'U').trim().charAt(0).toUpperCase();
 
     return (
         <>
@@ -652,7 +651,10 @@ export default function Sidebar({ open, onClose }) {
                 <div className="relative border-t border-white/10 p-3">
                     <div className="flex items-center gap-3 rounded-2xl bg-white/[0.04] p-2.5 ring-1 ring-white/10">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 text-sm font-bold text-white shadow-md shadow-indigo-950/40">
-                            {inisial}
+                            <svg viewBox="0 0 24 24" fill="currentColor" className="h-6 w-6" aria-hidden="true">
+                                <circle cx="12" cy="8" r="4" />
+                                <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z" />
+                            </svg>
                         </div>
 
                         <div className="min-w-0 flex-1">

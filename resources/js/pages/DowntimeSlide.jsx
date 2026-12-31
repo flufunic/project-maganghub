@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import ActivityDowntime from './ActivityDowntime';
 
 const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const jumlah = (a = []) => a.reduce((x, y) => x + Number(y || 0), 0);
@@ -206,6 +207,14 @@ function Pareto({ judul, data = [], warna, W = 1400 }) {
     const x = (i) => L + gw * i + gw / 2;
     const y = (v, m = puncak) => T + ih - (v / m) * ih;
 
+    // grafik "semua zona" membawa keterangan "Zona 3 - Sewing"; pareto per zona tidak
+    const zonaDari = (p) => {
+        const d = p.per_divisi?.[0]?.divisi ?? '';
+        return d.startsWith('Zona ') ? d : null;
+    };
+    const warnaBatang = (p) => ZONA[zonaDari(p)?.match(/Zona (\w+)/)?.[1]] ?? warna;
+    const keterangan = [...new Map(data.filter(zonaDari).map((p) => [zonaDari(p), warnaBatang(p)]))].sort();
+
     return (
         <Kartu judul={judul} ket="10 teratas (menit), garis kuning = kumulatif">
             {!data.length ? <p className="py-8 text-center text-xs text-slate-400">Belum ada data.</p> : (
@@ -213,9 +222,9 @@ function Pareto({ judul, data = [], warna, W = 1400 }) {
                     <svg viewBox={`0 0 ${W} ${H}`} className="w-full select-none">
                         <line x1={L} x2={W - 50} y1={T + ih} y2={T + ih} stroke="#e2e8f0" />
                         {data.map((p, i) => (
-                            <g key={p.problem}>
-                                <rect className="dt-tumbuh" x={x(i) - Math.min(gw * 0.3, 30)} y={y(p.menit)} width={Math.min(gw * 0.6, 60)} height={T + ih - y(p.menit)} rx="6" fill={warna}>
-                                    <title>{`${p.problem}: ${fmt(p.menit)} menit, ${p.frekuensi}x`}</title>
+                            <g key={`${p.problem}-${i}`}>
+                                <rect className="dt-tumbuh" x={x(i) - Math.min(gw * 0.3, 30)} y={y(p.menit)} width={Math.min(gw * 0.6, 60)} height={T + ih - y(p.menit)} rx="6" fill={warnaBatang(p)}>
+                                    <title>{`${p.problem}${zonaDari(p) ? ` (${zonaDari(p)})` : ''}: ${fmt(p.menit)} menit, ${p.frekuensi}x`}</title>
                                 </rect>
                                 <text x={x(i)} y={y(p.menit) - 6} fontSize="12" fontWeight="700" textAnchor="middle" fill="#0f172a">{fmt(p.menit)}</text>
                                 <text x={x(i)} y={T + ih + 16} fontSize="11" textAnchor="end" fill="#475569" transform={`rotate(-30 ${x(i)} ${T + ih + 16})`}>
@@ -226,7 +235,24 @@ function Pareto({ judul, data = [], warna, W = 1400 }) {
                         <g className="dt-jalar"><polyline points={data.map((p, i) => `${x(i)},${y(p.kumulatif, 100)}`).join(' ')} fill="none" stroke="#f59e0b" strokeWidth="2.5" /></g>
                         {data.map((p, i) => <text key={i} x={x(i) + 8} y={y(p.kumulatif, 100) - 6} fontSize="11" fill="#b45309">{p.kumulatif}%</text>)}
                     </svg>
-                    <Tabel kepala={['Problem', 'Menit', 'Kali', 'Kumulatif']} baris={data.map((p) => [p.problem, fmt(p.menit), p.frekuensi, p.kumulatif + '%'])} />
+
+                    {keterangan.length > 0 && (
+                        <div className="flex flex-wrap justify-center gap-3 text-[11px] font-semibold">
+                            {keterangan.map(([nama, w]) => (
+                                <span key={nama} className="flex items-center gap-1.5">
+                                    <i className="h-2.5 w-2.5 rounded-sm" style={{ background: w }} /> {nama}
+                                </span>
+                            ))}
+                        </div>
+                    )}
+
+                    <Tabel
+                        kepala={['Problem', 'Menit', 'Kali', 'Kumulatif']}
+                        baris={data.map((p) => [
+                            zonaDari(p) ? `${p.problem} · ${zonaDari(p)}` : p.problem,
+                            fmt(p.menit), p.frekuensi, p.kumulatif + '%',
+                        ])}
+                    />
                 </>
             )}
         </Kartu>
@@ -288,6 +314,8 @@ function Isi({ slide, data }) {
             );
         }));
     }
+
+    if (slide === 'dt_rca') return <ActivityDowntime tahun={data.tahun} data={data.activity} />;
 
     if (slide !== 'dt_eff') return null;
 

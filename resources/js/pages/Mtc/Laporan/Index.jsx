@@ -6,6 +6,7 @@ import ProduksiLayout from '../../../Components/ProduksiLayout';
 import { Grafik, angka, desimal } from '../../../Components/GrafikMtc';
 import MtcWeeklyPanel, { Pengaturan } from '../../../Components/MtcWeeklyPanel';
 import gabungProblem, { gabungLine } from './masterProblemMesin';
+import ListProblem from '../../../Components/MtcListProblem';
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -437,8 +438,8 @@ export function ParetoPerZona({ paretoZona, tahun }) {
     );
 }
 
-const KODE_DIVISI = { Headrest: '1', Saidan: '2', Sewing: '3', Utility: '5' };
-const warnaDivisi = (nama) => warnaZona(KODE_DIVISI[nama] ?? nama);
+const KODE_DIVISI = { 'Zona 1': '1', 'Zona 2': '2', 'Zona 3': '3', 'Zona 4': '4', 'Zona 5': '5' };
+const warnaDivisi = (nama) => warnaZona(String(nama).match(/Zona (\w+)/)?.[1] ?? nama);
 
 export function ParetoSemua({ data, tahun }) {
     const [metrik, setMetrik] = useState('menit');
@@ -469,7 +470,10 @@ export function ParetoSemua({ data, tahun }) {
                                 {baris.map((p, i) => (
                                     <tr key={`${p.problem}-${i}`} className="hover:bg-blue-50/40">
                                         <Td className="text-center font-semibold text-slate-400">{i + 1}</Td>
-                                        <Td className="min-w-[220px] font-semibold text-slate-800">{p.problem}</Td>
+                                        <Td className="min-w-[220px] font-semibold text-slate-800">
+                                            {p.problem}
+                                            <span className="block text-[11px] font-normal text-slate-400">{p.per_divisi?.[0]?.divisi}</span>
+                                        </Td>
                                         <Td className="text-right font-bold text-slate-800">{angka(p.menit)}</Td>
                                         <Td className="text-right">{angka(p.frekuensi)}</Td>
                                         <Td className="text-right">{p.kumulatif}%</Td>
@@ -1164,97 +1168,6 @@ function Divisi({ zonaDetail, periode, zonaAwal, urut }) {
     );
 }
 
-/* ---------- TAB LIST PROBLEM (semua RRF, per bulan atau setahun) ---------- */
-
-function ListProblem({ data, dataTahun, tahun, bulanLabel, mode, onMode }) {
-    const [zona, setZona] = useState('semua');
-    const sumber = mode === 'tahun' ? dataTahun : data;
-    const semua = sumber ?? [];
-
-    const daftarZona = [...new Set(semua.map((a) => a.zona).filter(Boolean))].sort();
-    const z = daftarZona.includes(zona) ? zona : 'semua';
-
-    const topZona = (kode) => {
-        const grup = {};
-        semua.filter((a) => (kode === 'semua' ? a.zona : a.zona === kode)).forEach((a) => {
-            const k = `${a.zona}|${String(a.problem).toLowerCase()}`;
-            grup[k] ??= { total: 0, kali: 0, utama: a };
-            grup[k].total += Number(a.menit) || 0;
-            grup[k].kali += 1;
-            if (a.menit > grup[k].utama.menit) grup[k].utama = a;
-        });
-
-        return Object.values(grup)
-            .sort((a, b) => b.total - a.total || b.kali - a.kali)
-            .slice(0, 10)
-            .map((g, i) => ({ ...g, no: i + 1 }));
-    };
-
-    const top = topZona(z);
-
-    return (
-        <div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-3">
-                <div className="flex flex-wrap gap-2">
-                {['semua', ...daftarZona].map((k) => (
-                    <button key={k} type="button" onClick={() => setZona(k)} className={`cursor-pointer rounded-xl border px-3.5 py-2 text-xs font-semibold ${z === k ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600'}`}>
-                        {k === 'semua' ? 'Semua' : `Zona ${k}`}
-                    </button>
-                ))}
-                </div>
-                <Toggle nilai={mode} onChange={onMode} opsi={[['bulan', bulanLabel], ['tahun', `Setahun ${tahun}`]]} />
-            </div>
-
-            {sumber === undefined ? <Memuat /> : !top.length ? <Kosong /> : (
-                <div className="overflow-x-auto">
-                    <table className="w-full min-w-[1100px] border-separate border-spacing-0">
-                        <thead>
-                            <tr>{['No', 'Problem', 'Total menit', 'Kali', 'Kejadian terlama', 'Cause', 'Counter measure', 'Sparepart', 'Foto', 'Analisa'].map((h) => <Th key={h}>{h}</Th>)}</tr>
-                        </thead>
-                        <tbody>
-                            {top.map(({ utama: a, total, kali, no }) => (
-                                <tr key={a.rrf_id} className="align-top hover:bg-blue-50/40">
-                                    <Td>{no}</Td>
-                                    <Td className="min-w-[170px] font-semibold text-slate-800">
-                                        {a.problem}
-                                        <span className="block text-[11px] font-normal text-slate-400">Zona {a.zona} · {a.divisi}</span>
-                                    </Td>
-                                    <Td className="font-bold text-slate-800">{angka(total)}</Td>
-                                    <Td>{kali}x</Td>
-                                    <Td className="whitespace-nowrap">
-                                        {a.tanggal} · {angka(a.menit)} mnt<br />{a.line || '-'}<br />
-                                        <Link href={`/mtc/rrf/${a.rrf_id}`} className="font-semibold text-blue-600">{a.rrf_no}</Link>
-                                    </Td>
-                                    <Td className="min-w-[180px] whitespace-pre-line">{a.root_cause || '-'}</Td>
-                                    <Td className="min-w-[200px] whitespace-pre-line">{a.counter_measure || '-'}</Td>
-                                    <Td>{a.parts.length ? a.parts.map((p, n) => <div key={n}>{p.part_name} ×{p.qty}</div>) : '-'}</Td>
-                                    <Td>
-                                        <div className="flex gap-1.5">
-                                            {a.photos.slice(0, 2).map((f, n) => (
-                                                <a key={n} href={f.url} target="_blank" rel="noreferrer">
-                                                    <img src={f.url} alt={f.tipe} loading="lazy" className="h-12 w-12 rounded-lg object-cover" />
-                                                </a>
-                                            ))}
-                                        </div>
-                                    </Td>
-                                    <Td>
-                                        <Link href={`/mtc/laporan/analisa/${a.rrf_id}`} className="whitespace-nowrap font-semibold text-blue-600">{a.ada_analisa ? 'Lihat analisa' : 'Isi analisa'}</Link>
-                                        {a.ada_analisa && (
-                                            <>
-                                                <Link href={`/mtc/laporan/analisa/${a.rrf_id}/report`} className="mt-1 block whitespace-nowrap font-semibold text-indigo-600">Lihat Report</Link>
-                                                <a href={`/mtc/laporan/analisa/${a.rrf_id}/export`} className="mt-1 block whitespace-nowrap font-semibold text-emerald-700">Download Excel</a>
-                                            </>
-                                        )}
-                                    </Td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            )}
-        </div>
-    );
-}
 /* ---------- REKAP PER BULAN ---------- */
 
 const batasBulat = (v) => {
@@ -1574,8 +1487,10 @@ export default function Index({
     const [zonaPilih, setZonaPilih] = useState('');
 
     // List problem: 'bulan' = bulan terpilih, 'tahun' = setahun
-    const [listMode, setListMode] = useState(() =>
-        typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'tahun' ? 'tahun' : 'bulan');
+    const [listMode, setListMode] = useState(() => {
+        const m = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mode') : null;
+        return ['tahun', 'rekap'].includes(m) ? m : 'bulan';
+    });
 
     // ingat posisi terakhir untuk tombol kembali di Analisa dan Report
     useEffect(() => {
@@ -1607,7 +1522,7 @@ export default function Index({
 
     const perluMttr = (tab === 'mttr' && mttrMtbf === undefined) || (rentang === 'tahun' && dataMttr === undefined);
     const perluWeekly = (tab === 'weekly' || tab === 'weeklythn' || menuAtur) && weekly === undefined;
-    const perluList = tab === 'list' && listMode === 'tahun' && dataListTahun === undefined;
+    const perluList = tab === 'list' && listMode !== 'bulan' && dataListTahun === undefined;
     const [cetak, setCetak] = useState(false);
     const weeklySiap = dataWeekly !== undefined;
 
@@ -1748,9 +1663,6 @@ export default function Index({
                         />
                         <Link href="/mtc/laporan/history-mesin" className={tombolRingan}>
                             <History className="h-4 w-4" /> Riwayat mesin
-                        </Link>
-                        <Link href={`/mtc/laporan/activity?tahun=${filters.tahun}`} className={tombolRingan}>
-                            <FileSpreadsheet className="h-4 w-4" /> Activity perbaikan
                         </Link>
                         <MenuUnduh onPilih={unduh} />
                     </div>
